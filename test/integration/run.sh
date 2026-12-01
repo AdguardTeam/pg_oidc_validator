@@ -38,9 +38,34 @@ mkdir -p "$WORKDIR"
 mock_started=0
 pg_started=0
 pgdata="$WORKDIR/pgdata"
+ca_target=/usr/local/share/ca-certificates/pg-oidc-validator-test-ca.crt
+ca_installed=0
+ca_backup=""
+
+privileged() {
+    if [ "$(id -u)" = 0 ]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        return 1
+    fi
+}
+
+remove_test_ca() {
+    [ "$ca_installed" = 1 ] || return 0
+
+    if [ -n "$ca_backup" ] && [ -f "$ca_backup" ]; then
+        privileged install -m 0644 "$ca_backup" "$ca_target"
+    else
+        privileged rm -f "$ca_target"
+    fi
+    privileged update-ca-certificates >/dev/null 2>&1
+}
 
 cleanup() {
     set +e
+    remove_test_ca
     if [ "$pg_started" = 1 ]; then
         "$PGBIN/pg_ctl" -D "$pgdata" stop -m immediate >/dev/null 2>&1
     fi
@@ -52,17 +77,14 @@ trap cleanup EXIT
 
 install_test_ca() {
     local ca=$1
-    local target=/usr/local/share/ca-certificates/pg-oidc-validator-test-ca.crt
 
-    if [ -w "$(dirname "$target")" ]; then
-        install -m 0644 "$ca" "$target"
-        update-ca-certificates >/dev/null
-        return 0
+    if [ -e "$ca_target" ]; then
+        ca_backup="$WORKDIR/ca-backup.crt"
+        cp -p "$ca_target" "$ca_backup" || return 1
     fi
 
-    if command -v sudo >/dev/null 2>&1; then
-        sudo install -m 0644 "$ca" "$target"
-        sudo update-ca-certificates >/dev/null
+    if privileged install -m 0644 "$ca" "$ca_target" && privileged update-ca-certificates >/dev/null; then
+        ca_installed=1
         return 0
     fi
 

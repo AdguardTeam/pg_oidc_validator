@@ -90,9 +90,9 @@ class http_cache {
         }
       }
 
-      // The entry reference above holds the dshash partition lock. Remove the
-      // expired entry only after that lock is released.
-      cache_->erase(url.c_str());
+      // Do not delete the expired entry here. A delete after the lookup lock
+      // is released can remove a fresh response that a concurrent put() has
+      // just published. put() overwrites the expired entry on the next fetch.
       return std::nullopt;
     });
   }

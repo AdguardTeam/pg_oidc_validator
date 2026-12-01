@@ -46,6 +46,7 @@ if [ "$artifact_name" != "$expected_name" ]; then
 fi
 
 if [ -n "$sums" ]; then
+    sums=$(cd "$(dirname "$sums")" && pwd)/$(basename "$sums")
     (
         cd "$(dirname "$artifact")"
         grep -E " [*]?${artifact_name}\$" "$sums" >/dev/null

@@ -105,7 +105,7 @@ void test_azure_scopes() {
 
 void test_hmac_key_selection() {
     const std::string secret = "unit-test-hmac-secret-0123456789";
-    const std::string encoded = secret;
+    const std::string encoded = jwt::base::encode<jwt::alphabet::base64url>(secret);
     const std::string issuer = "https://issuer.example";
     const std::string token = sign_hs256(secret, issuer);
 
@@ -140,6 +140,16 @@ void test_hmac_key_selection() {
 
     {
         const auto jwks = parse_json(R"({"keys":[{"kty":"oct","kid":"hs1","alg":"HS512","k":"abc"}]})");
+        CHECK_THROWS(configure_verifier_with_jwks(issuer, jwks, "hs1"));
+    }
+
+    {
+        const auto jwks = parse_json(make_hmac_jwks("hs1", "not valid base64url!"));
+        CHECK_THROWS(configure_verifier_with_jwks(issuer, jwks, "hs1"));
+    }
+
+    {
+        const auto jwks = parse_json(make_hmac_jwks("hs1", ""));
         CHECK_THROWS(configure_verifier_with_jwks(issuer, jwks, "hs1"));
     }
 

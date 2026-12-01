@@ -18,11 +18,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV PG_MAJOR=${PG_MAJOR}
 
 RUN set -eux; \
-    if ! apt-get -o Acquire::Retries=5 update; then \
-        apt-get -o Acquire::Retries=5 update -o Acquire::AllowInsecureRepositories=true; \
-        apt-get install -y --allow-unauthenticated debian-archive-keyring; \
-        apt-get -o Acquire::Retries=5 update; \
-    fi; \
+    apt-get -o Acquire::Retries=5 update; \
     apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
         binutils \
         build-essential \

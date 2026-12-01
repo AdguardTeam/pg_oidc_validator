@@ -56,11 +56,14 @@ jobs:
       - name: Install PostgreSQL 18 and test dependencies
         run: ci/install-test-deps.sh
       - name: Run unit tests under AddressSanitizer
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          ASAN_OPTIONS: detect_leaks=1
         run: |
           set -euo pipefail
           make -C test/unit PG_CONFIG="$(command -v pg_config)" clean
           make -C test/unit PG_CONFIG="$(command -v pg_config)" \
-            CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" \
+            CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" \
             SANITIZE="-fsanitize=address,undefined" run
       - name: Build the server module with UndefinedBehaviorSanitizer
         run: |
