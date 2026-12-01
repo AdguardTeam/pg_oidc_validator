@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
+#include <ranges>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "picojson_include.hpp"
@@ -15,10 +18,13 @@ constexpr size_t max_name_length = 64;
 constexpr size_t max_issuer_length = 1024;
 constexpr size_t max_audience_length = 256;
 constexpr size_t max_audiences = 16;
+constexpr unsigned char first_printable_ascii = 0x20;
+constexpr unsigned char last_printable_ascii = 0x7e;
+constexpr std::string_view name_separators = "._-";
 
 bool is_printable_ascii(std::string_view value) {
-  return std::all_of(value.begin(), value.end(),
-                     [](unsigned char c) { return c > 0x20 && c < 0x7f; });
+  return std::ranges::all_of(value,
+                             [](unsigned char c) { return c > first_printable_ascii && c <= last_printable_ascii; });
 }
 
 bool is_valid_name(std::string_view name) {
@@ -32,8 +38,8 @@ bool is_valid_name(std::string_view name) {
     return false;
   }
 
-  return std::all_of(name.begin(), name.end(), [&](unsigned char c) {
-    return is_alnum(c) || c == '.' || c == '_' || c == '-';
+  return std::ranges::all_of(name, [&](unsigned char c) {
+    return is_alnum(c) || name_separators.find(static_cast<char>(c)) != std::string_view::npos;
   });
 }
 
@@ -52,12 +58,15 @@ std::string require_string(const picojson::object& object, const char* field, co
 }
 
 void reject_unknown_fields(const picojson::object& object, const std::string& where) {
-  static const std::vector<std::string> allowed = {"name",     "issuer", "jwks_uri",
-                                                   "audiences", "kubernetes", "profile"};
+  static const std::vector<std::string> allowed = {"name", "issuer", "jwks_uri", "audiences", "kubernetes", "profile"};
 
   for (const auto& [key, _] : object) {
-    if (std::find(allowed.begin(), allowed.end(), key) == allowed.end()) {
-      throw std::runtime_error(where + ": unknown field \"" + key + "\"");
+    if (std::ranges::find(allowed, key) == allowed.end()) {
+      std::string message = where;
+      message += ": unknown field \"";
+      message += key;
+      message += "\"";
+      throw std::runtime_error(message);
     }
   }
 }
@@ -79,40 +88,37 @@ void validate_jwks_uri(const std::string& uri, bool allow_insecure_http, const s
   }
 }
 
-void validate(const picojson::value& value, size_t index, bool allow_insecure_http, issuer_config& out) {
-  const std::string where = "issuer entry #" + std::to_string(index + 1);
-
-  if (!value.is<picojson::object>()) {
-    throw std::runtime_error(where + ": entry must be a JSON object");
-  }
-
-  const auto& object = value.get<picojson::object>();
-  reject_unknown_fields(object, where);
-
+void validate_name(const picojson::object& object, const std::string& where, issuer_config& out) {
   out.name = require_string(object, "name", where);
 
   if (!is_valid_name(out.name)) {
     throw std::runtime_error(where + ": name must be 1-" + std::to_string(max_name_length) +
                              " characters of [A-Za-z0-9._-] and must start with a letter or digit");
   }
+}
 
+void validate_profile(const picojson::object& object, const std::string& where, issuer_config& out) {
   const auto profile_it = object.find("profile");
 
-  if (profile_it != object.end()) {
-    if (!profile_it->second.is<std::string>()) {
-      throw std::runtime_error(where + ": field \"profile\" must be a string");
-    }
-
-    out.profile = profile_it->second.get<std::string>();
-
-    if (!is_valid_name(out.profile)) {
-      throw std::runtime_error(where + ": profile must be 1-" + std::to_string(max_name_length) +
-                               " characters of [A-Za-z0-9._-] and must start with a letter or digit");
-    }
-  } else {
+  if (profile_it == object.end()) {
     out.profile = out.name;
+    return;
   }
 
+  if (!profile_it->second.is<std::string>()) {
+    throw std::runtime_error(where + ": field \"profile\" must be a string");
+  }
+
+  out.profile = profile_it->second.get<std::string>();
+
+  if (!is_valid_name(out.profile)) {
+    throw std::runtime_error(where + ": profile must be 1-" + std::to_string(max_name_length) +
+                             " characters of [A-Za-z0-9._-] and must start with a letter or digit");
+  }
+}
+
+void validate_issuer_and_jwks(const picojson::object& object, const std::string& where, bool allow_insecure_http,
+                              issuer_config& out) {
   out.issuer = require_string(object, "issuer", where);
 
   if (out.issuer.empty() || out.issuer.length() > max_issuer_length || !is_printable_ascii(out.issuer)) {
@@ -141,14 +147,18 @@ void validate(const picojson::value& value, size_t index, bool allow_insecure_ht
                                ": issuer uses plain HTTP and no jwks_uri is set; set "
                                "pg_oidc_validator.allow_insecure_http to permit discovery over HTTP");
     }
-  } else {
-    if (out.jwks_uri.length() > max_issuer_length || !is_printable_ascii(out.jwks_uri)) {
-      throw std::runtime_error(where + ": jwks_uri must be a printable string without spaces");
-    }
 
-    validate_jwks_uri(out.jwks_uri, allow_insecure_http, where);
+    return;
   }
 
+  if (out.jwks_uri.length() > max_issuer_length || !is_printable_ascii(out.jwks_uri)) {
+    throw std::runtime_error(where + ": jwks_uri must be a printable string without spaces");
+  }
+
+  validate_jwks_uri(out.jwks_uri, allow_insecure_http, where);
+}
+
+void validate_audiences(const picojson::object& object, const std::string& where, issuer_config& out) {
   const auto audiences_it = object.find("audiences");
 
   if (audiences_it == object.end()) {
@@ -170,7 +180,7 @@ void validate(const picojson::value& value, size_t index, bool allow_insecure_ht
       throw std::runtime_error(where + ": field \"audiences\" must be an array of strings");
     }
 
-    const auto audience_string = audience.get<std::string>();
+    const auto& audience_string = audience.get<std::string>();
 
     if (audience_string.empty() || audience_string.length() > max_audience_length ||
         !is_printable_ascii(audience_string)) {
@@ -179,16 +189,37 @@ void validate(const picojson::value& value, size_t index, bool allow_insecure_ht
 
     out.audiences.push_back(audience_string);
   }
+}
 
+void validate_kubernetes_flag(const picojson::object& object, const std::string& where, issuer_config& out) {
   const auto kubernetes_it = object.find("kubernetes");
 
-  if (kubernetes_it != object.end()) {
-    if (!kubernetes_it->second.is<bool>()) {
-      throw std::runtime_error(where + ": field \"kubernetes\" must be a boolean");
-    }
-
-    out.kubernetes = kubernetes_it->second.get<bool>();
+  if (kubernetes_it == object.end()) {
+    return;
   }
+
+  if (!kubernetes_it->second.is<bool>()) {
+    throw std::runtime_error(where + ": field \"kubernetes\" must be a boolean");
+  }
+
+  out.kubernetes = kubernetes_it->second.get<bool>();
+}
+
+void validate(const picojson::value& value, size_t index, bool allow_insecure_http, issuer_config& out) {
+  const std::string where = "issuer entry #" + std::to_string(index + 1);
+
+  if (!value.is<picojson::object>()) {
+    throw std::runtime_error(where + ": entry must be a JSON object");
+  }
+
+  const auto& object = value.get<picojson::object>();
+  reject_unknown_fields(object, where);
+
+  validate_name(object, where, out);
+  validate_profile(object, where, out);
+  validate_issuer_and_jwks(object, where, allow_insecure_http, out);
+  validate_audiences(object, where, out);
+  validate_kubernetes_flag(object, where, out);
 }
 
 }  // namespace
@@ -219,17 +250,15 @@ issuer_registry issuer_registry::parse(std::string_view json, bool allow_insecur
     issuer_config entry;
     validate(entries[i], i, allow_insecure_http, entry);
 
-    const bool duplicate_name =
-        std::any_of(registry.issuers_.begin(), registry.issuers_.end(),
-                    [&](const issuer_config& existing) { return existing.name == entry.name; });
+    const bool duplicate_name = std::ranges::any_of(
+        registry.issuers_, [&](const issuer_config& existing) { return existing.name == entry.name; });
 
     if (duplicate_name) {
       throw std::runtime_error("issuer entry #" + std::to_string(i + 1) + ": duplicate name \"" + entry.name + "\"");
     }
 
-    const bool duplicate_issuer =
-        std::any_of(registry.issuers_.begin(), registry.issuers_.end(),
-                    [&](const issuer_config& existing) { return existing.issuer == entry.issuer; });
+    const bool duplicate_issuer = std::ranges::any_of(
+        registry.issuers_, [&](const issuer_config& existing) { return existing.issuer == entry.issuer; });
 
     if (duplicate_issuer) {
       throw std::runtime_error("issuer entry #" + std::to_string(i + 1) + ": duplicate issuer \"" + entry.issuer +

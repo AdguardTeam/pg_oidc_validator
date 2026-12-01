@@ -19,6 +19,8 @@ extern "C" {
 namespace {
 
 constexpr const char* user_agent = "pg_oidc_validator";
+constexpr long discovery_connect_timeout_seconds = 10;
+constexpr long discovery_request_timeout_seconds = 30;
 
 // Set once per backend from pg_oidc_validator.ca_bundle before the first fetch.
 std::string trusted_ca_bundle;
@@ -88,12 +90,13 @@ std::size_t http_client::header_callback(char* buffer, std::size_t size, std::si
   return nitems;
 }
 
-int http_client::progress_callback(void* clientp, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+int http_client::progress_callback(void* clientp, curl_off_t /*dltotal*/, curl_off_t /*dlnow*/, curl_off_t /*ultotal*/,
+                                   curl_off_t /*ulnow*/) {
   auto* state = static_cast<download_state*>(clientp);
 
   // Abort the transfer instead of longjmp-ing out of libcurl frames. The caller
   // turns this into a normal authentication failure.
-  if (InterruptPending) {
+  if (InterruptPending != 0) {
     state->interrupted = true;
     return 1;
   }
@@ -144,8 +147,8 @@ http_response http_client::fetch(const std::string& url, const http_options& opt
 
   const std::string fetch_url = normalize_fetch_url(url);
 
-  download_state download{{}, options.max_response_bytes, false, false};
-  header_state header{std::nullopt};
+  download_state download{.body = {}, .max_bytes = options.max_response_bytes, .overflow = false, .interrupted = false};
+  header_state header{.max_age_seconds = std::nullopt};
 
   curl_easy_setopt(curl, CURLOPT_URL, fetch_url.c_str());
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
@@ -203,7 +206,7 @@ http_response http_client::fetch(const std::string& url, const http_options& opt
     throw std::runtime_error("HTTP request returned status code: " + std::to_string(response_code));
   }
 
-  return http_response{std::move(download.body), header.max_age_seconds};
+  return http_response{.body = std::move(download.body), .max_age_seconds = header.max_age_seconds};
 }
 
 picojson::value http_client::get_json(const std::string& url) {
@@ -227,8 +230,8 @@ picojson::value http_client::get_json(const std::string& url) {
   http_options options;
   // The single-issuer path historically accepted any URL scheme that libcurl
   // supported and used a longer timeout; keep that behavior for compatibility.
-  options.connect_timeout_seconds = 10;
-  options.request_timeout_seconds = 30;
+  options.connect_timeout_seconds = discovery_connect_timeout_seconds;
+  options.request_timeout_seconds = discovery_request_timeout_seconds;
   options.allow_insecure_http = true;
   options.ca_bundle = trusted_ca_bundle;
 

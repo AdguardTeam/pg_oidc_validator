@@ -4,6 +4,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 extern "C" {
 #include "postgres.h"
@@ -17,6 +19,11 @@ extern "C" {
 #include "pg_utils.hpp"
 
 namespace {
+
+constexpr int poll_interval_microseconds = 25 * 1000;
+constexpr long max_wait_seconds = 5;
+constexpr long microseconds_per_second = long{1000} * 1000;
+constexpr long microseconds_per_millisecond = 1000;
 
 picojson::value parse_json_or_throw(const std::string& body, const std::string& what) {
   picojson::value document;
@@ -46,14 +53,14 @@ std::string extract_jwks_uri(const picojson::value& discovery, const std::string
 
 class store {
  public:
-  store(const issuer_config& issuer, const jwks_settings& settings)
-      : issuer_(issuer),
-        settings_(settings),
-        cache_(pg::http_cache::get_instance()),
-        jwks_key_("jwks:" + issuer.name),
-        discovery_key_("discovery:" + issuer.name),
-        jwks_slot_("refresh:jwks:" + issuer.name),
-        discovery_slot_("refresh:discovery:" + issuer.name) {}
+  store(issuer_config issuer, jwks_settings settings)
+      : issuer_(std::move(issuer))
+      , settings_(std::move(settings))
+      , cache_(&pg::http_cache::get_instance())
+      , jwks_key_("jwks:" + issuer_.name)
+      , discovery_key_("discovery:" + issuer_.name)
+      , jwks_slot_("refresh:jwks:" + issuer_.name)
+      , discovery_slot_("refresh:discovery:" + issuer_.name) {}
 
   std::string resolve_jwks_uri() {
     if (!issuer_.jwks_uri.empty()) {
@@ -66,7 +73,7 @@ class store {
     try {
       return extract_jwks_uri(parse_json_or_throw(body, "OIDC discovery document"), issuer_.name);
     } catch (const std::exception&) {
-      cache_.invalidate(discovery_key_);
+      cache_->invalidate(discovery_key_);
       throw;
     }
   }
@@ -79,7 +86,7 @@ class store {
       return parse_signing_keys(parse_json_or_throw(body, "JWKS document"));
     } catch (const std::exception&) {
       // Do not keep serving a body that cannot be parsed.
-      cache_.invalidate(jwks_key_);
+      cache_->invalidate(jwks_key_);
       throw;
     }
   }
@@ -87,7 +94,7 @@ class store {
   bool refresh() {
     const std::string uri = resolve_jwks_uri();
 
-    if (!cache_.try_acquire_refresh_slot(jwks_slot_, settings_.refresh_interval_seconds)) {
+    if (!cache_->try_acquire_refresh_slot(jwks_slot_, settings_.refresh_interval_seconds)) {
       elog(DEBUG1, "JWKS refresh for issuer \"%s\" is throttled", issuer_.name.c_str());
       return false;
     }
@@ -95,21 +102,21 @@ class store {
     http_client http;
     const http_response response = http.fetch(uri, settings_.http);
 
-    cache_.store(jwks_key_, uri, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds);
+    cache_->store(jwks_key_, uri, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds);
     return true;
   }
 
  private:
   std::string fetch_json_cached(const std::string& key, const std::string& url, const std::string& slot,
                                 const char* what) {
-    const auto cached = cache_.lookup(key, url);
+    const auto cached = cache_->lookup(key, url);
 
     if (cached.has_value() && cached->fresh) {
       elog(DEBUG1, "Using cached %s for issuer \"%s\"", what, issuer_.name.c_str());
       return cached->payload;
     }
 
-    if (!cache_.try_acquire_refresh_slot(slot, settings_.refresh_interval_seconds)) {
+    if (!cache_->try_acquire_refresh_slot(slot, settings_.refresh_interval_seconds)) {
       if (cached.has_value()) {
         elog(DEBUG1, "Using stale cached %s for issuer \"%s\"", what, issuer_.name.c_str());
         return cached->payload;
@@ -118,10 +125,10 @@ class store {
       // Another backend is fetching right now. Wait for it to publish instead of
       // failing a burst of new connections, but never longer than the request
       // timeout (a dead refresher must not pin authentication).
-      const auto waited = wait_for_payload(key, url);
+      const auto published = wait_for_payload(key, url, what);
 
-      if (waited.has_value()) {
-        return waited->payload;
+      if (published.has_value()) {
+        return published->payload;
       }
 
       throw std::runtime_error(std::string("no cached ") + what + " for issuer \"" + issuer_.name +
@@ -133,41 +140,42 @@ class store {
     try {
       const http_response response = http.fetch(url, settings_.http);
 
-      if (!cache_.store(key, url, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds)) {
+      if (!cache_->store(key, url, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds)) {
         elog(COMMERROR, "Failed to cache %s for issuer \"%s\"", what, issuer_.name.c_str());
       }
 
       return response.body;
     } catch (const std::exception& ex) {
       if (cached.has_value()) {
-        elog(COMMERROR, "Failed to refresh %s for issuer \"%s\", using cached copy: %s", what,
-             issuer_.name.c_str(), ex.what());
+        elog(COMMERROR, "Failed to refresh %s for issuer \"%s\", using cached copy: %s", what, issuer_.name.c_str(),
+             ex.what());
         return cached->payload;
       }
 
-      throw std::runtime_error(std::string("failed to fetch ") + what + " for issuer \"" + issuer_.name +
-                               "\" from \"" + url + "\": " + ex.what());
+      throw std::runtime_error(std::string("failed to fetch ") + what + " for issuer \"" + issuer_.name + "\" from \"" +
+                               url + "\": " + ex.what());
     }
   }
 
-  std::optional<pg::cached_payload> wait_for_payload(const std::string& key, const std::string& url) const {
-    constexpr int poll_interval_us = 25 * 1000;
-    const long budget_us = std::min<long>(settings_.http.request_timeout_seconds, 5L) * 1000 * 1000;
-    long waited_us = 0;
+  [[nodiscard]] std::optional<pg::cached_payload> wait_for_payload(const std::string& key, const std::string& url,
+                                                                   const char* what) const {
+    const long budget_microseconds =
+        std::min(settings_.http.request_timeout_seconds, max_wait_seconds) * microseconds_per_second;
+    long waited_microseconds = 0;
 
-    while (waited_us < budget_us) {
-      if (InterruptPending) {
+    while (waited_microseconds < budget_microseconds) {
+      if (InterruptPending != 0) {
         return std::nullopt;
       }
 
-      pg_usleep(poll_interval_us);
-      waited_us += poll_interval_us;
+      pg_usleep(poll_interval_microseconds);
+      waited_microseconds += poll_interval_microseconds;
 
-      const auto cached = cache_.lookup(key, url);
+      const auto cached = cache_->lookup(key, url);
 
       if (cached.has_value()) {
-        elog(DEBUG1, "Picked up %s for issuer \"%s\" after waiting %ld ms", "JWKS", issuer_.name.c_str(),
-             waited_us / 1000);
+        elog(DEBUG1, "Picked up %s for issuer \"%s\" after waiting %ld ms", what, issuer_.name.c_str(),
+             waited_microseconds / microseconds_per_millisecond);
         return cached;
       }
     }
@@ -175,9 +183,9 @@ class store {
     return std::nullopt;
   }
 
-  const issuer_config& issuer_;
-  const jwks_settings& settings_;
-  pg::http_cache& cache_;
+  issuer_config issuer_;
+  jwks_settings settings_;
+  pg::http_cache* cache_;
   std::string jwks_key_;
   std::string discovery_key_;
   std::string jwks_slot_;
@@ -192,8 +200,6 @@ std::vector<signing_key> load(const issuer_config& issuer, const jwks_settings& 
   return store(issuer, settings).load();
 }
 
-bool refresh(const issuer_config& issuer, const jwks_settings& settings) {
-  return store(issuer, settings).refresh();
-}
+bool refresh(const issuer_config& issuer, const jwks_settings& settings) { return store(issuer, settings).refresh(); }
 
 }  // namespace jwks_store

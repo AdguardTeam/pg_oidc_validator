@@ -2,26 +2,39 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
 
-constexpr size_t max_token_length = 16 * 1024;
-constexpr size_t max_identity_length = 1024;
-constexpr size_t max_subject_length = 512;
+constexpr std::size_t max_token_length = std::size_t{16} * 1024;
+constexpr std::size_t max_identity_length = 1024;
+constexpr std::size_t max_subject_length = 512;
+constexpr std::size_t max_log_value_length = 128;
+constexpr std::size_t max_service_account_part_length = 253;
+constexpr unsigned char first_printable_ascii = 0x20;
+constexpr unsigned char last_printable_ascii = 0x7e;
+constexpr std::string_view service_account_prefix = "system:serviceaccount:";
 
 struct service_account_subject {
   std::string ns;
   std::string name;
 };
 
+bool is_printable_ascii(std::string_view value) {
+  return std::ranges::all_of(value,
+                             [](unsigned char c) { return c > first_printable_ascii && c <= last_printable_ascii; });
+}
+
 // Token-controlled strings end up in server log lines; strip anything that could
 // forge a log record and cap the length.
-std::string log_value(std::string_view value, size_t max_length = 128) {
+std::string log_value(std::string_view value, std::size_t max_length = max_log_value_length) {
   std::string result;
   result.reserve(std::min(value.length(), max_length));
 
@@ -31,30 +44,22 @@ std::string log_value(std::string_view value, size_t max_length = 128) {
       break;
     }
 
-    result += (c > 0x20 && c < 0x7f) ? c : '?';
+    result += (c > first_printable_ascii && c < last_printable_ascii) ? c : '?';
   }
 
   return result;
 }
 
-bool is_printable_ascii(std::string_view value) {
-  return std::all_of(value.begin(), value.end(), [](unsigned char c) { return c > 0x20 && c < 0x7f; });
-}
-
-bool is_identifier_char(unsigned char c) {
-  return std::isalnum(c) != 0 || c == '.' || c == '_' || c == '-';
-}
+bool is_identifier_char(unsigned char c) { return std::isalnum(c) != 0 || c == '.' || c == '_' || c == '-'; }
 
 // Parses "system:serviceaccount:<namespace>:<name>" strictly. Anything else is
 // not a Kubernetes ServiceAccount subject.
 std::optional<service_account_subject> parse_service_account_subject(std::string_view subject) {
-  static constexpr std::string_view prefix = "system:serviceaccount:";
-
-  if (!subject.starts_with(prefix)) {
+  if (!subject.starts_with(service_account_prefix)) {
     return std::nullopt;
   }
 
-  const std::string_view rest = subject.substr(prefix.length());
+  const std::string_view rest = subject.substr(service_account_prefix.length());
   const auto separator = rest.find(':');
 
   if (separator == std::string_view::npos) {
@@ -69,12 +74,12 @@ std::optional<service_account_subject> parse_service_account_subject(std::string
   }
 
   for (const auto* part : {&ns, &name}) {
-    if (part->length() > 253 || !std::all_of(part->begin(), part->end(), is_identifier_char)) {
+    if (part->length() > max_service_account_part_length || !std::ranges::all_of(*part, is_identifier_char)) {
       return std::nullopt;
     }
   }
 
-  return service_account_subject{std::string(ns), std::string(name)};
+  return service_account_subject{.ns = std::string(ns), .name = std::string(name)};
 }
 
 std::optional<double> number_claim(const picojson::object& payload, const char* name) {
@@ -140,6 +145,30 @@ std::string join(const std::vector<std::string>& values) {
   return result;
 }
 
+decoded_jwt_t decode_or_throw(const std::string& token) {
+  try {
+    return jwt::decode(token);
+  } catch (const std::exception&) {
+    throw std::runtime_error("bearer token is not a well-formed JWT");
+  }
+}
+
+std::string algorithm_or_throw(const decoded_jwt_t& decoded) {
+  std::string token_alg;
+
+  try {
+    token_alg = decoded.get_header_claim("alg").as_string();
+  } catch (const std::exception&) {
+    throw std::runtime_error("bearer token has no algorithm (alg) header");
+  }
+
+  if (!is_supported_algorithm(token_alg)) {
+    throw std::runtime_error("unsupported JWT algorithm \"" + log_value(token_alg) + "\"");
+  }
+
+  return token_alg;
+}
+
 void validate_temporal_claims(const picojson::object& payload, double now, double skew) {
   const auto expires_at = number_claim(payload, "exp");
 
@@ -179,10 +208,12 @@ void validate_audience(const picojson::object& payload, const issuer_config& iss
     throw std::runtime_error("token has no usable audience (aud) claim");
   }
 
-  for (const auto& audience : token_audiences) {
-    if (std::find(issuer.audiences.begin(), issuer.audiences.end(), audience) != issuer.audiences.end()) {
-      return;
-    }
+  const bool allowed = std::ranges::any_of(token_audiences, [&](const std::string& audience) {
+    return std::ranges::find(issuer.audiences, audience) != issuer.audiences.end();
+  });
+
+  if (allowed) {
+    return;
   }
 
   std::vector<std::string> logged_audiences;
@@ -205,8 +236,9 @@ void validate_kubernetes_claims(const picojson::object& payload,
 
   if (it == payload.end()) {
     if (required) {
-      throw std::runtime_error("token has no kubernetes.io claim but the issuer requires a Kubernetes workload "
-                               "identity");
+      throw std::runtime_error(
+          "token has no kubernetes.io claim but the issuer requires a Kubernetes workload "
+          "identity");
     }
 
     return;
@@ -250,22 +282,39 @@ void validate_kubernetes_claims(const picojson::object& payload,
   }
 }
 
-decoded_jwt_t decode_or_throw(const std::string& token) {
-  try {
-    return jwt::decode(token);
-  } catch (const std::exception&) {
-    throw std::runtime_error("bearer token is not a well-formed JWT");
+const issuer_config* select_issuer(const std::vector<const issuer_config*>& trusted_issuers,
+                                   const picojson::object& payload) {
+  const auto issuer_name = string_claim(payload, "iss");
+
+  if (!issuer_name.has_value() || issuer_name->empty()) {
+    throw std::runtime_error("token has no issuer (iss) claim");
   }
+
+  for (const auto* candidate : trusted_issuers) {
+    if (candidate->issuer == *issuer_name) {
+      return candidate;
+    }
+  }
+
+  std::string trusted_issuers_text;
+
+  for (const auto* candidate : trusted_issuers) {
+    if (!trusted_issuers_text.empty()) {
+      trusted_issuers_text += ", ";
+    }
+
+    trusted_issuers_text += candidate->issuer;
+  }
+
+  throw std::runtime_error("token issuer \"" + log_value(*issuer_name) +
+                           "\" is not trusted by this authentication rule (trusted: " + trusted_issuers_text + ")");
 }
 
-signing_key select_key(const decoded_jwt_t& decoded, const std::string& token_alg, const std::vector<signing_key>& keys,
-                       std::string& kid) {
+signing_key select_key(const decoded_jwt_t& decoded, const std::string& token_alg,
+                       const std::vector<signing_key>& keys) {
   const auto header_kid = string_claim(decoded.get_header_json(), "kid");
   const bool has_kid = header_kid.has_value() && !header_kid->empty();
-
-  if (has_kid) {
-    kid = *header_kid;
-  }
+  const std::string kid = has_kid ? *header_kid : std::string();
 
   std::vector<const signing_key*> candidates;
 
@@ -298,6 +347,53 @@ signing_key select_key(const decoded_jwt_t& decoded, const std::string& token_al
   return *candidates.front();
 }
 
+void verify_signature(const decoded_jwt_t& decoded, const std::string& token_alg, const std::vector<signing_key>& keys,
+                      std::size_t clock_skew_seconds) {
+  const signing_key key = select_key(decoded, token_alg, keys);
+  const auto verifier = make_verifier(key, token_alg, clock_skew_seconds);
+
+  if (!verifier.has_value()) {
+    throw std::runtime_error("JWT signature verification failed");
+  }
+
+  try {
+    verifier->verify(decoded);
+  } catch (const std::exception&) {
+    // Signature failures with a known key never trigger a refresh: that would let
+    // an attacker turn authentication attempts into JWKS requests.
+    throw std::runtime_error("JWT signature verification failed");
+  }
+}
+
+workload_validation build_identity(const picojson::object& payload, const issuer_config& issuer) {
+  const auto subject = string_claim(payload, "sub");
+
+  if (!subject.has_value() || subject->empty() || subject->length() > max_subject_length ||
+      !is_printable_ascii(*subject)) {
+    throw std::runtime_error("token has no usable subject (sub) claim");
+  }
+
+  const auto service_account = parse_service_account_subject(*subject);
+
+  if (issuer.kubernetes && !service_account.has_value()) {
+    throw std::runtime_error("token subject is not a Kubernetes ServiceAccount subject");
+  }
+
+  validate_kubernetes_claims(payload, service_account, issuer.kubernetes);
+
+  workload_validation result;
+  result.issuer_name = issuer.name;
+  result.subject = *subject;
+  result.identity = issuer.name + ":" + *subject;
+  result.payload = payload;
+
+  if (result.identity.length() > max_identity_length) {
+    throw std::runtime_error("authenticated identity is too long");
+  }
+
+  return result;
+}
+
 }  // namespace
 
 workload_validation validate_workload_token(const std::vector<const issuer_config*>& trusted_issuers,
@@ -313,19 +409,7 @@ workload_validation validate_workload_token(const std::vector<const issuer_confi
   }
 
   const decoded_jwt_t decoded = decode_or_throw(token);
-
-  std::string token_alg;
-
-  try {
-    token_alg = decoded.get_header_claim("alg").as_string();
-  } catch (const std::exception&) {
-    throw std::runtime_error("bearer token has no algorithm (alg) header");
-  }
-
-  if (!is_supported_algorithm(token_alg)) {
-    throw std::runtime_error("unsupported JWT algorithm \"" + log_value(token_alg) + "\"");
-  }
-
+  const std::string token_alg = algorithm_or_throw(decoded);
   const picojson::object payload = decoded.get_payload_json();
 
   // Temporal claims are checked before any key lookup. This can only deny access,
@@ -333,56 +417,11 @@ workload_validation validate_workload_token(const std::vector<const issuer_confi
   // JWKS traffic. Their trustworthiness does not matter for a rejection.
   validate_temporal_claims(payload, static_cast<double>(unix_time), static_cast<double>(clock_skew_seconds));
 
-  const auto issuer_name = string_claim(payload, "iss");
-
-  if (!issuer_name.has_value() || issuer_name->empty()) {
-    throw std::runtime_error("token has no issuer (iss) claim");
-  }
-
-  const issuer_config* issuer = nullptr;
-
-  for (const auto* candidate : trusted_issuers) {
-    if (candidate->issuer == *issuer_name) {
-      issuer = candidate;
-      break;
-    }
-  }
-
-  if (issuer == nullptr) {
-    std::string trusted_issuers_text;
-
-    for (const auto* candidate : trusted_issuers) {
-      if (!trusted_issuers_text.empty()) {
-        trusted_issuers_text += ", ";
-      }
-
-      trusted_issuers_text += candidate->issuer;
-    }
-
-    throw std::runtime_error("token issuer \"" + log_value(*issuer_name) +
-                             "\" is not trusted by this authentication rule (trusted: " + trusted_issuers_text + ")");
-  }
-
-  const auto verify_with = [&](const std::vector<signing_key>& keys) {
-    std::string kid;
-    const signing_key key = select_key(decoded, token_alg, keys, kid);
-    const auto verifier = make_verifier(key, token_alg, clock_skew_seconds);
-
-    if (!verifier.has_value()) {
-      throw std::runtime_error("JWT signature verification failed");
-    }
-
-    try {
-      verifier->verify(decoded);
-    } catch (const std::exception&) {
-      // Signature failures with a known key never trigger a refresh: that would
-      // let an attacker turn auth attempts into JWKS requests.
-      throw std::runtime_error("JWT signature verification failed");
-    }
-  };
+  const issuer_config* issuer = select_issuer(trusted_issuers, payload);
+  const auto skew = static_cast<std::size_t>(clock_skew_seconds);
 
   try {
-    verify_with(load_keys(*issuer));
+    verify_signature(decoded, token_alg, load_keys(*issuer), skew);
   } catch (const unknown_signing_key&) {
     // Signing key rotation: the issuer may have published the key after our last
     // refresh. Refresh at most once, and only when the refresh throttle allows it.
@@ -390,39 +429,16 @@ workload_validation validate_workload_token(const std::vector<const issuer_confi
       throw;
     }
 
-    verify_with(load_keys(*issuer));
+    verify_signature(decoded, token_alg, load_keys(*issuer), skew);
   }
 
-  if (issuer->issuer != *issuer_name) {
+  const auto token_issuer = string_claim(payload, "iss");
+
+  if (!token_issuer.has_value() || issuer->issuer != *token_issuer) {
     throw std::runtime_error("token issuer does not match the configured issuer");
   }
 
   validate_audience(payload, *issuer);
 
-  const auto subject = string_claim(payload, "sub");
-
-  if (!subject.has_value() || subject->empty() || subject->length() > max_subject_length ||
-      !is_printable_ascii(*subject)) {
-    throw std::runtime_error("token has no usable subject (sub) claim");
-  }
-
-  const auto service_account = parse_service_account_subject(*subject);
-
-  if (issuer->kubernetes && !service_account.has_value()) {
-    throw std::runtime_error("token subject is not a Kubernetes ServiceAccount subject");
-  }
-
-  validate_kubernetes_claims(payload, service_account, issuer->kubernetes);
-
-  workload_validation result;
-  result.issuer_name = issuer->name;
-  result.subject = *subject;
-  result.identity = issuer->name + ":" + *subject;
-  result.payload = payload;
-
-  if (result.identity.length() > max_identity_length) {
-    throw std::runtime_error("authenticated identity is too long");
-  }
-
-  return result;
+  return build_identity(payload, *issuer);
 }

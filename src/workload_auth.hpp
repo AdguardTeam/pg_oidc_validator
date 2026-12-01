@@ -17,7 +17,7 @@ class unknown_signing_key : public std::runtime_error {
 };
 
 struct workload_validation {
-  std::string identity;     // "<issuer name>:<subject>"
+  std::string identity;  // "<issuer name>:<subject>"
   std::string issuer_name;
   std::string subject;
   picojson::object payload;

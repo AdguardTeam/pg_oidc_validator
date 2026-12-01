@@ -1,5 +1,8 @@
 #include "jwk_verify.hpp"
 
+#include <algorithm>
+#include <array>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,7 +23,8 @@ std::string required_string(const picojson::object& object, const char* field, c
   const auto value = optional_string(object, field);
 
   if (value.empty()) {
-    throw std::runtime_error("JWKS key is missing required field \"" + std::string(field) + "\" (kid: \"" + kid + "\")");
+    throw std::runtime_error("JWKS key is missing required field \"" + std::string(field) + "\" (kid: \"" + kid +
+                             "\")");
   }
 
   return value;
@@ -37,27 +41,25 @@ bool has_verify_operation(const picojson::object& object) {
     return false;
   }
 
-  for (const auto& operation : it->second.get<picojson::array>()) {
-    if (operation.is<std::string>() && operation.get<std::string>() == "verify") {
-      return true;
-    }
-  }
+  const auto& operations = it->second.get<picojson::array>();
 
-  return false;
+  return std::ranges::any_of(operations, [](const picojson::value& operation) {
+    return operation.is<std::string>() && operation.get<std::string>() == "verify";
+  });
 }
 
 void import_key(const picojson::object& object, const std::string& kid, const std::string& kty, signing_key& key) {
   try {
     if (kty == "RSA") {
       key.pem = jwt::helper::create_public_key_from_rsa_components(required_string(object, "n", kid),
-                                                                  required_string(object, "e", kid));
+                                                                   required_string(object, "e", kid));
       return;
     }
 
     const std::string crv = required_string(object, "crv", kid);
     key.crv = crv;
     key.pem = jwt::helper::create_public_key_from_ec_components(crv, required_string(object, "x", kid),
-                                                               required_string(object, "y", kid));
+                                                                required_string(object, "y", kid));
   } catch (const std::exception& ex) {
     throw std::runtime_error("invalid JWK for kid \"" + kid + "\": " + ex.what());
   }
@@ -66,16 +68,10 @@ void import_key(const picojson::object& object, const std::string& kid, const st
 }  // namespace
 
 bool is_supported_algorithm(std::string_view alg) {
-  static constexpr std::string_view supported[] = {"RS256", "RS384", "RS512", "PS256", "PS384",
-                                                   "PS512", "ES256", "ES384", "ES512"};
+  static constexpr std::array<std::string_view, 9> supported = {"RS256", "RS384", "RS512", "PS256", "PS384",
+                                                                "PS512", "ES256", "ES384", "ES512"};
 
-  for (const auto& candidate : supported) {
-    if (candidate == alg) {
-      return true;
-    }
-  }
-
-  return false;
+  return std::ranges::find(supported, alg) != supported.end();
 }
 
 std::vector<signing_key> parse_signing_keys(const picojson::value& jwks) {

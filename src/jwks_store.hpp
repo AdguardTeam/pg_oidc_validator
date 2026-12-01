@@ -7,10 +7,18 @@
 #include "issuer_config.hpp"
 #include "jwk_verify.hpp"
 
+namespace jwks_defaults {
+
+constexpr int cache_ttl = 600;
+constexpr int max_stale = 3600;
+constexpr int refresh_interval = 30;
+
+}  // namespace jwks_defaults
+
 struct jwks_settings {
-  int cache_ttl_seconds = 600;
-  int max_stale_seconds = 3600;
-  int refresh_interval_seconds = 30;
+  int cache_ttl_seconds = jwks_defaults::cache_ttl;
+  int max_stale_seconds = jwks_defaults::max_stale;
+  int refresh_interval_seconds = jwks_defaults::refresh_interval;
   http_options http;
 };
 

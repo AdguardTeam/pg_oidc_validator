@@ -9,12 +9,20 @@
 #include "picojson_include.hpp"
 #include "url_scheme.hpp"
 
+namespace http_defaults {
+
+constexpr long connect_timeout_seconds = 5;
+constexpr long request_timeout_seconds = 10;
+constexpr std::size_t response_size_limit = std::size_t{64} * 1024;
+
+}  // namespace http_defaults
+
 struct http_options {
   // curl enforces both limits for the whole transfer.
-  long connect_timeout_seconds = 5;
-  long request_timeout_seconds = 10;
+  long connect_timeout_seconds = http_defaults::connect_timeout_seconds;
+  long request_timeout_seconds = http_defaults::request_timeout_seconds;
   // Guards against unbounded responses from a trusted but broken endpoint.
-  size_t max_response_bytes = 64 * 1024;
+  std::size_t max_response_bytes = http_defaults::response_size_limit;
   // JWKS retrieval and OIDC discovery are only allowed over plain HTTP when the
   // administrator explicitly opts in. HTTPS verification stays enabled either way.
   bool allow_insecure_http = false;

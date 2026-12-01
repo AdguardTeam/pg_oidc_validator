@@ -8,6 +8,7 @@ extern "C" {
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstring>
 #include <ctime>
 #include <optional>
@@ -25,7 +26,7 @@ namespace pg {
 struct http_cache_entry {
   static constexpr size_t key_size_field = 1024;
   static constexpr size_t source_size = 512;
-  static constexpr size_t payload_size = 32 * 1024;
+  static constexpr size_t payload_size = std::size_t{32} * 1024;
 
   std::array<char, key_size_field> key;
   std::array<char, source_size> source;
@@ -134,7 +135,8 @@ class http_cache {
         return std::nullopt;
       }
 
-      return cached_payload{std::string(entry_ref->get()->payload.data()), now < entry_ref->get()->fresh_until};
+      return cached_payload{.payload = std::string(entry_ref->get()->payload.data()),
+                            .fresh = now < entry_ref->get()->fresh_until};
     });
   }
 
