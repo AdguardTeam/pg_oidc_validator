@@ -284,6 +284,9 @@ else
 fi
 curl -fsS --cacert "$CA_CERT" --get "$ADMIN/cache_control" --data-urlencode "issuer=d" \
     --data-urlencode "value=" >/dev/null
+# The no-store responses were not cached; fill the cache again so the rotation
+# check below starts from a cached key set.
+expect_success "issuer d: default Cache-Control caches the JWKS again" dave "$PROVIDER_D" disable "$dave_token"
 
 old_kid=$(curl -fsS --cacert "$CA_CERT" --get "$ADMIN/keys" --data "issuer=d" | jq -r '.active.RS256')
 curl -fsS --cacert "$CA_CERT" --get "$ADMIN/rotate" --data "issuer=d" >/dev/null
