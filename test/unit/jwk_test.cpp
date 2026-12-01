@@ -105,7 +105,8 @@ void test_azure_scopes() {
 
 void test_hmac_key_selection() {
     const std::string secret = "unit-test-hmac-secret-0123456789";
-    const std::string encoded = jwt::base::encode<jwt::alphabet::base64url>(secret);
+    const std::string encoded =
+        jwt::base::trim<jwt::alphabet::base64url>(jwt::base::encode<jwt::alphabet::base64url>(secret));
     const std::string issuer = "https://issuer.example";
     const std::string token = sign_hs256(secret, issuer);
 

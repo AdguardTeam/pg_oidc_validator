@@ -105,7 +105,7 @@ void configure_hmac_key(const picojson::object& keyObject, const std::string& ki
   std::string key;
 
   try {
-    key = jwt::base::decode<jwt::alphabet::base64url>(k);
+    key = jwt::base::decode<jwt::alphabet::base64url>(jwt::base::pad<jwt::alphabet::base64url>(k));
   } catch (const std::exception&) {
     throw std::runtime_error("HMAC key has an invalid base64url 'k' component (kid: " + kid + ")");
   }
