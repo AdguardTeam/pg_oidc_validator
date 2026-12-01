@@ -102,7 +102,7 @@ jobs:
           cp dist/*.tar.gz "$work/releases/download/v${{ inputs.version }}/"
           (
             cd "$work/releases/download/v${{ inputs.version }}"
-            sha256sum ./*.tar.gz > SHA256SUMS
+            sha256sum *.tar.gz > SHA256SUMS
           )
           cp dist/oauth_conn_test "$work/"
           cp test/cnpg/run-in-container.sh "$work/"

@@ -63,7 +63,7 @@ mkdir -p "$work/releases/download/v${version}"
 test/integration/start-mock.sh "$work"
 test/cnpg/make-tokens.sh "$work" "$work/tokens.env" "$version"
 cp dist/*.tar.gz "$work/releases/download/v${version}/"
-(cd "$work/releases/download/v${version}" && sha256sum ./*.tar.gz > SHA256SUMS)
+(cd "$work/releases/download/v${version}" && sha256sum *.tar.gz > SHA256SUMS)
 cp dist/oauth_conn_test "$work/"
 cp test/cnpg/run-in-container.sh "$work/"
 chmod +x "$work/oauth_conn_test" "$work/run-in-container.sh"
