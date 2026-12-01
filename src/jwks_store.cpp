@@ -1,6 +1,7 @@
 #include "jwks_store.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -23,6 +24,13 @@ namespace {
 
 constexpr int poll_interval_microseconds = 25 * 1000;
 constexpr int max_refresh_attempts = 5;
+
+enum class wait_result { payload, retry, stop };
+
+struct wait_outcome {
+  wait_result result = wait_result::stop;
+  std::optional<pg::cached_payload> payload;
+};
 constexpr long max_wait_seconds = 5;
 constexpr long microseconds_per_second = long{1000} * 1000;
 constexpr long microseconds_per_millisecond = 1000;
@@ -104,7 +112,7 @@ class store {
       return extract_jwks_uri(parse_json_or_throw(body, "OIDC discovery document"), issuer_,
                               settings_.http.allow_insecure_http);
     } catch (const std::exception&) {
-      cache_->invalidate(discovery_key_);
+      cache_->invalidate(discovery_key_, url, time(nullptr));
       throw;
     }
   }
@@ -117,7 +125,7 @@ class store {
       return parse_signing_keys(parse_json_or_throw(body, "JWKS document"));
     } catch (const std::exception&) {
       // Do not keep serving a body that cannot be parsed.
-      cache_->invalidate(jwks_key_);
+      cache_->invalidate(jwks_key_, uri, time(nullptr));
       throw;
     }
   }
@@ -125,7 +133,9 @@ class store {
   std::optional<std::vector<signing_key>> refresh() {
     const std::string uri = resolve_jwks_uri();
 
-    if (!cache_->try_acquire_refresh_slot(jwks_slot_, settings_.refresh_interval_seconds)) {
+    const auto acquired = cache_->try_acquire_refresh_slot(jwks_slot_, settings_.refresh_interval_seconds);
+
+    if (!acquired.has_value()) {
       elog(DEBUG1, "JWKS refresh for issuer \"%s\" is throttled", issuer_.name.c_str());
       return std::nullopt;
     }
@@ -141,15 +151,15 @@ class store {
     } catch (const std::exception&) {
       // An invalid response must not leave the previous key set in place: the
       // documented policy is to fail closed until the endpoint is healthy.
-      cache_->invalidate(jwks_key_);
+      cache_->invalidate(jwks_key_, uri, started);
       throw;
     }
 
     if (response.cache_forbidden) {
       // The new key set must replace the cached one, and the slot must be free
       // so later connections can fetch it again.
-      cache_->erase_if_older(jwks_key_, uri, started);
-      cache_->release_refresh_slot(jwks_slot_, started);
+      cache_->invalidate(jwks_key_, uri, started);
+      cache_->release_refresh_slot(jwks_slot_, *acquired);
       elog(DEBUG1, "JWKS for issuer \"%s\" must not be cached", issuer_.name.c_str());
     } else if (!cache_->store(jwks_key_, uri, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds,
                               started)) {
@@ -162,6 +172,9 @@ class store {
  private:
   std::string fetch_json_cached(const std::string& key, const std::string& url, const std::string& slot,
                                 const char* what) {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(std::min(settings_.http.request_timeout_seconds, max_wait_seconds));
+
     for (int attempt = 0; attempt < max_refresh_attempts; ++attempt) {
       const auto cached = cache_->lookup(key, url);
 
@@ -170,7 +183,9 @@ class store {
         return cached->payload;
       }
 
-      if (cache_->try_acquire_refresh_slot(slot, settings_.refresh_interval_seconds)) {
+      const auto acquired = cache_->try_acquire_refresh_slot(slot, settings_.refresh_interval_seconds);
+
+      if (acquired.has_value()) {
         http_client http;
         const time_t started = time(nullptr);
 
@@ -181,8 +196,8 @@ class store {
             // Do not keep an older document: a removed key or a stale discovery
             // document must not stay usable. Release the slot so waiting
             // backends fetch the document themselves.
-            cache_->erase_if_older(key, url, started);
-            cache_->release_refresh_slot(slot, started);
+            cache_->invalidate(key, url, started);
+            cache_->release_refresh_slot(slot, *acquired);
             elog(DEBUG1, "%s for issuer \"%s\" must not be cached", what, issuer_.name.c_str());
           } else if (!cache_->store(key, url, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds,
                                     started)) {
@@ -214,10 +229,16 @@ class store {
 
       // Another backend is fetching. Wait for it to publish, and retry when it
       // releases the slot after a non-cacheable response instead of failing.
-      const auto published = wait_for_payload(key, url, slot, what);
+      // All attempts share one deadline, so a provider outage cannot multiply
+      // the wait.
+      const auto outcome = wait_for_payload(key, url, slot, what, deadline);
 
-      if (published.has_value()) {
-        return published->payload;
+      if (outcome.result == wait_result::payload) {
+        return outcome.payload->payload;
+      }
+
+      if (outcome.result != wait_result::retry) {
+        break;
       }
     }
 
@@ -237,15 +258,13 @@ class store {
     return entry->payload;
   }
 
-  [[nodiscard]] std::optional<pg::cached_payload> wait_for_payload(const std::string& key, const std::string& url,
-                                                                   const std::string& slot, const char* what) const {
-    const long budget_microseconds =
-        std::min(settings_.http.request_timeout_seconds, max_wait_seconds) * microseconds_per_second;
+  [[nodiscard]] wait_outcome wait_for_payload(const std::string& key, const std::string& url, const std::string& slot,
+                                              const char* what, std::chrono::steady_clock::time_point deadline) const {
     long waited_microseconds = 0;
 
-    while (waited_microseconds < budget_microseconds) {
+    while (std::chrono::steady_clock::now() < deadline) {
       if (InterruptPending != 0) {
-        return std::nullopt;
+        return {};
       }
 
       pg_usleep(poll_interval_microseconds);
@@ -256,16 +275,16 @@ class store {
       if (cached.has_value()) {
         elog(DEBUG1, "Picked up %s for issuer \"%s\" after waiting %ld ms", what, issuer_.name.c_str(),
              waited_microseconds / microseconds_per_millisecond);
-        return cached;
+        return {.result = wait_result::payload, .payload = cached};
       }
 
       if (!cache_->refresh_slot_held(slot)) {
         elog(DEBUG1, "Refresh slot for issuer \"%s\" was released; retrying", issuer_.name.c_str());
-        return std::nullopt;
+        return {.result = wait_result::retry, .payload = std::nullopt};
       }
     }
 
-    return std::nullopt;
+    return {};
   }
 
   issuer_config issuer_;

@@ -49,7 +49,10 @@
 ### Fixed
 
 - HTTP responses with `Cache-Control: no-store` or `no-cache` are never
-  cached, including when the same header line also has `max-age`.
+  cached, including when the same header line also has `max-age`. A
+  non-cacheable JWKS response invalidates the cached key set and releases
+  the refresh slot, so removed keys stop working and later logins still
+  fetch the current key set.
 - HTTP responses that carry `Cache-Control: max-age` are now cached. The
   header callback no longer clears the parsed value on a later header
   line.

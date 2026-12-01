@@ -258,6 +258,9 @@ picojson::value http_client::get_json(const std::string& url) {
 
   pg::pg_try([&]() {
     if (response.cache_forbidden) {
+      // Drop an older cached copy; a response from an older in-flight request
+      // must not repopulate it.
+      cache.invalidate(url, url, time(nullptr));
       elog(DEBUG2, "Not caching response (Cache-Control forbids it): %s", url.c_str());
     } else if (response.max_age_seconds.has_value() && response.max_age_seconds.value() > 0) {
       bool cached = cache.put(url, response.body, response.max_age_seconds.value());
