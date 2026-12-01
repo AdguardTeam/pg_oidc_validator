@@ -315,6 +315,23 @@ TEST(rejects_time_claims_outside_the_calendar_range) {
   CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "outside the supported range");
 }
 
+TEST(rejects_time_claims_beyond_the_clock_range) {
+  harness h;
+  h.add(make_issuer("prod-eu", "https://oidc.prod-eu.example.internal")).trust_all();
+
+  const std::string prefix =
+      R"JSON({"iss":"https://oidc.prod-eu.example.internal","aud":"agrd-postgres",)JSON"
+      R"JSON("sub":"system:serviceaccount:prod:dnsbackend-service","iat":1,)JSON";
+
+  for (const std::string claim : {R"JSON("exp":253402300799)JSON", R"JSON("exp":-62135596800)JSON",
+                                  R"JSON("nbf":253402300799,"exp":1,"iat":1)JSON"}) {
+    auto options = testutil::token_options{};
+    options.raw_payload = prefix + claim + "}";
+
+    CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "outside the supported range");
+  }
+}
+
 TEST(rejects_unsupported_and_unsigned_tokens) {
   harness h;
   h.add(make_issuer("prod-eu", "https://oidc.prod-eu.example.internal")).trust_all();

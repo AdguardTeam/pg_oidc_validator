@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <optional>
@@ -23,10 +24,18 @@ constexpr std::size_t max_service_account_part_length = 253;
 constexpr unsigned char first_printable_ascii = log_utils::first_printable_ascii;
 constexpr unsigned char last_printable_ascii = log_utils::last_printable_ascii;
 constexpr std::string_view service_account_prefix = "system:serviceaccount:";
-// JWT time claims outside the years 1..9999 cannot be represented as a calendar
-// time. Bound them before jwt-cpp converts them to a time point.
-constexpr double earliest_claim_time = -62135596800.0;  // 0001-01-01T00:00:00Z
-constexpr double latest_claim_time = 253402300799.0;    // 9999-12-31T23:59:59Z
+// jwt-cpp converts every time claim to std::chrono::system_clock::time_point.
+// The clock duration is narrower than time_t on common platforms: a signed
+// 64-bit nanosecond clock ends in 2262. Bound claims to the clock range and
+// leave room for the leeway arithmetic in the verifier. The year 1..9999
+// calendar range is the outer limit.
+constexpr long long system_clock_seconds =
+    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::duration::max()).count();
+constexpr double time_claim_margin = 3600.0;
+constexpr double earliest_claim_time =
+    std::max(-62135596800.0, -static_cast<double>(system_clock_seconds) + time_claim_margin);
+constexpr double latest_claim_time =
+    std::min(253402300799.0, static_cast<double>(system_clock_seconds) - time_claim_margin);
 
 struct service_account_subject {
   std::string ns;
