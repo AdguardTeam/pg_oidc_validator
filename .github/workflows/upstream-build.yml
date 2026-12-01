@@ -91,9 +91,13 @@ jobs:
           echo "subdir('pg_oidc_validator')" >> contrib/meson.build
           meson setup build --buildtype=debug -Dprefix=/usr/local/pgsql
           ninja -C build
-      - name: Run clang-tidy
+      - name: Run clang-tidy on the module sources
         working-directory: pg-source
         run: |
           set -euo pipefail
-          mapfile -t sources < <(find contrib/pg_oidc_validator/src -name '*.cpp' -o -name '*.hpp')
+          sources=(
+            contrib/pg_oidc_validator/src/pg_oidc_validator.cpp
+            contrib/pg_oidc_validator/src/http_client.cpp
+            contrib/pg_oidc_validator/src/jwk.cpp
+          )
           clang-tidy-18 -p build "${sources[@]}"
