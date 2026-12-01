@@ -69,7 +69,7 @@ cp test/cnpg/run-in-container.sh "$work/"
 chmod +x "$work/oauth_conn_test" "$work/run-in-container.sh"
 chmod -R a+rX "$work"
 
-python3 -m http.server 8080 --bind 127.0.0.1 --directory "$work/releases" &
+python3 -m http.server 8080 --bind 127.0.0.1 --directory "$work" &
 
 docker build --network host \
   --build-arg VALIDATOR_VERSION="$version" \
