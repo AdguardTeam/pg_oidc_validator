@@ -1,6 +1,7 @@
 *.bc
 *.o
 *.so
+*.d
 
 # RPM packaging artifacts
 /packaging/rpm/output/
@@ -11,3 +12,13 @@
 /test/*.log
 /test/.bundle/
 /test-logs/
+
+# Unit test binary
+/test/unit/pg_oidc_validator_unit_tests
+
+# Integration test helper binary
+/oauth_conn_test
+
+# Core dumps
+core
+core.*
