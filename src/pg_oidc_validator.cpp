@@ -174,7 +174,8 @@ bool assign_authn_id(ValidatorModuleResult* res, const std::string& identity) {
   try {
     res->authn_id = pg::pg_try([&]() { return pstrdup(identity.c_str()); });
   } catch (const pg::postgres_exception& ex) {
-    elog(COMMERROR, "OAuth validation failed: could not allocate identity: %s", log_utils::sanitize_message(ex.what(), 512).c_str());
+    elog(COMMERROR, "OAuth validation failed: could not allocate identity: %s",
+         log_utils::sanitize_message(ex.what(), 512).c_str());
     return false;
   }
 
