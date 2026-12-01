@@ -86,6 +86,7 @@ class Issuer:
         self.name = name
         self.base_url = base_url
         self.max_age = max_age
+        self.cache_control = None
         self.lock = threading.Lock()
         self.generation = 0
         self.keys: dict[str, Key] = {}
@@ -196,6 +197,14 @@ class Handler(BaseHTTPRequestHandler):
             with issuer.lock:
                 return self._json({"active": dict(issuer.active)})
 
+        if path == "/admin/cache_control":
+            issuer = self.provider.issuers.get(issuer_name)
+            if issuer is None:
+                return self._error(404, "unknown issuer")
+            value = query.get("value", [""])[0]
+            issuer.cache_control = value or None
+            return self._json({"cache_control": issuer.cache_control})
+
         if path == "/admin/max_age":
             issuer = self.provider.issuers.get(issuer_name)
             if issuer is None:
@@ -232,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if endpoint == "jwks":
             self.provider.count(path)
-            return self._json(issuer.jwks(), cache_control=f"max-age={issuer.max_age}")
+            return self._json(issuer.jwks(), cache_control=issuer.cache_control or f"max-age={issuer.max_age}")
 
         if endpoint == "mint":
             self.provider.count(path)

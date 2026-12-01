@@ -267,6 +267,24 @@ else
     not_ok "JWKS requests are served from the shared-memory cache" "requests ${jqws_before} -> ${jqws_after}"
 fi
 
+# A response that forbids caching must not be stored, even with max-age.
+curl -fsS --cacert "$CA_CERT" --get "$ADMIN/cache_control" \
+    --data-urlencode "issuer=d" --data-urlencode "value=max-age=3600, no-store" >/dev/null
+# The cache test above left a five second entry; wait until it expires so the
+# next request reaches the provider.
+sleep 6
+expect_success "issuer d: no-store response still authenticates" dave "$PROVIDER_D" disable "$dave_token"
+nostore_before=$(curl -fsS --cacert "$CA_CERT" "$ADMIN/stats" | jq -r '.counts["/d/jwks"] // 0')
+expect_success "issuer d: second connection with no-store refetches" dave "$PROVIDER_D" disable "$dave_token"
+nostore_after=$(curl -fsS --cacert "$CA_CERT" "$ADMIN/stats" | jq -r '.counts["/d/jwks"] // 0')
+if [ "$nostore_after" -gt "$nostore_before" ]; then
+    ok "no-store responses are not cached"
+else
+    not_ok "no-store responses are not cached" "requests ${nostore_before} -> ${nostore_after}"
+fi
+curl -fsS --cacert "$CA_CERT" --get "$ADMIN/cache_control" --data-urlencode "issuer=d" \
+    --data-urlencode "value=" >/dev/null
+
 old_kid=$(curl -fsS --cacert "$CA_CERT" --get "$ADMIN/keys" --data "issuer=d" | jq -r '.active.RS256')
 curl -fsS --cacert "$CA_CERT" --get "$ADMIN/rotate" --data "issuer=d" >/dev/null
 new_kid=$(curl -fsS --cacert "$CA_CERT" --get "$ADMIN/keys" --data "issuer=d" | jq -r '.active.RS256')
@@ -277,6 +295,15 @@ expect_failure "rotated kid is rejected while the old JWKS is cached" dave "$PRO
 sleep 6
 expect_success "rotated kid is accepted after the cache expires" dave "$PROVIDER_D" disable "$rotated_token"
 expect_success "previous key remains valid during rotation overlap" dave "$PROVIDER_D" disable "$old_token"
+
+# A negative authentication check passes when the connection fails. Make sure
+# the backend was rejected by policy, not aborted by a sanitizer.
+sanitizer_log=$(grep -E "runtime error:|UndefinedBehaviorSanitizer|AddressSanitizer" "$WORKDIR/postgres.log" || true)
+if [ -z "$sanitizer_log" ]; then
+    ok "no sanitizer diagnostics in the server log"
+else
+    not_ok "no sanitizer diagnostics in the server log" "$sanitizer_log"
+fi
 
 echo
 echo "1..$((pass + fail))"

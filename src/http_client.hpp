@@ -30,9 +30,11 @@ class http_client {
  private:
   void* curl;
   std::optional<int> last_max_age_;  // Parsed from Cache-Control header
+  bool cache_forbidden_;             // Cache-Control forbids storing the response
 
   static std::size_t write_callback(char* contents, std::size_t size, std::size_t nmemb, std::stringstream* userp);
   static std::size_t header_callback(char* buffer, std::size_t size, std::size_t nitems, void* userdata);
 
   static std::optional<int> parse_cache_control(std::string_view header);
+  static bool is_cache_forbidden(std::string_view header);
 };

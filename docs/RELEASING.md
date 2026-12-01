@@ -43,7 +43,10 @@ git tag -a v1.1.0-adg.1 -m "pg_oidc_validator 1.1.0-adg.1"
 git push origin v1.1.0-adg.1
 ```
 
-The tag push starts `.github/workflows/release.yml`. The workflow:
+The tag push starts `.github/workflows/release.yml`. The workflow checks out
+the commit that preflight verified for every build and publish job, and the
+publish job refuses to continue if the tag has moved to another commit. The
+workflow:
 
 1. checks the tag form, the changelog section, the upstream base, and that
    no release exists for the tag;

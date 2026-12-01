@@ -15,7 +15,7 @@ extern "C" {
 #include <regex>
 #include <string_view>
 
-http_client::http_client() : curl(curl_easy_init()), last_max_age_(std::nullopt) {
+http_client::http_client() : curl(curl_easy_init()), last_max_age_(std::nullopt), cache_forbidden_(false) {
   if (curl == nullptr) {
     throw std::runtime_error("Failed to initialize libcurl");
   }
@@ -40,11 +40,21 @@ std::size_t http_client::header_callback(char* buffer, std::size_t size, std::si
   auto* client = static_cast<http_client*>(userdata);
 
   std::string_view header(buffer, nitems);
-  if (const auto max_age = parse_cache_control(header)) {
+  if (is_cache_forbidden(header)) {
+    client->cache_forbidden_ = true;
+  } else if (const auto max_age = parse_cache_control(header)) {
     client->last_max_age_ = max_age;
   }
 
   return nitems;
+}
+
+bool http_client::is_cache_forbidden(std::string_view header) {
+  // no-store and no-cache override max-age, including on a combined header line
+  static const std::regex forbidden_regex(R"(^cache-control:.*\bno-(store|cache)\b)", std::regex_constants::icase);
+
+  std::string header_str(header);
+  return std::regex_search(header_str, forbidden_regex);
 }
 
 std::optional<int> http_client::parse_cache_control(std::string_view header) {
@@ -90,6 +100,7 @@ picojson::value http_client::get_json(const std::string& url) {
 
   std::stringstream response_data;
   last_max_age_ = std::nullopt;
+  cache_forbidden_ = false;
 
   curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
@@ -121,7 +132,9 @@ picojson::value http_client::get_json(const std::string& url) {
   }
 
   pg::pg_try([&]() {
-    if (last_max_age_.has_value() && last_max_age_.value() > 0) {
+    if (cache_forbidden_) {
+      elog(DEBUG2, "Not caching response (Cache-Control forbids it): %s", url.c_str());
+    } else if (last_max_age_.has_value() && last_max_age_.value() > 0) {
       bool cached = cache.put(url, json_string, last_max_age_.value());
       if (cached) {
         elog(DEBUG1, "Cached HTTP response for %d seconds: %s", last_max_age_.value(), url.c_str());
