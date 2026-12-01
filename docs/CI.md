@@ -95,7 +95,9 @@ The native integration suite covers:
 - The CNPG jobs need Docker with host networking on the runner. They start a
   mock OIDC provider on `127.0.0.1` and let the container reach it.
 - The browser-based upstream suite uses the Chrome installation from the
-  GitHub runner image and pins the Keycloak image in the workflow.
+  GitHub runner image and the pinned `quay.io/keycloak/keycloak:26.8.2`
+  image. Keycloak 26.8 changed the device-code and submit control markup,
+  and `test/keycloak_device_flow.rb` accepts both old and new selectors.
 - Only the pinned CloudNativePG image digest is tested. Add a new matrix row
   after a successful run against another image.
 
