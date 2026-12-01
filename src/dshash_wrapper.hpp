@@ -1,8 +1,9 @@
 #pragma once
 
 extern "C" {
-#include "lib/dshash.h"
 #include "postgres.h"
+//
+#include "lib/dshash.h"
 #include "storage/dsm_registry.h"
 #include "storage/lwlock.h"
 #include "utils/dsa.h"
@@ -55,11 +56,17 @@ class dshash {
 
  public:
   struct shared_state {
-    LWLock lock;
+    LWLock lock{};
+    uint32 magic{};
+    uint32 layout_version{};
+    size_t entry_size{};
     int tranche_id{};
     dshash_table_handle table_handle{};
     dsa_handle area_handle{};
   };
+
+  static constexpr uint32 shared_magic = 0x50474f49;  // "PGOI"
+  static constexpr uint32 shared_layout_version = 1;
 
   static Size shared_mem_size() { return MAXALIGN(sizeof(shared_state)); }
 
@@ -101,6 +108,14 @@ class dshash {
     Entry& operator*() const { return *entry_; }
     Entry* get() const { return entry_; }
 
+    // Gives up ownership of the locked entry. The caller must release or delete
+    // it; the destructor will not touch it.
+    Entry* release() {
+      Entry* entry = entry_;
+      entry_ = nullptr;
+      return entry;
+    }
+
     explicit operator bool() const { return entry_ != nullptr; }
   };
 
@@ -114,6 +129,9 @@ class dshash {
         int tranche_id = LWLockNewTrancheId(name);
 
         LWLockInitialize(&state->lock, tranche_id);
+        state->magic = shared_magic;
+        state->layout_version = shared_layout_version;
+        state->entry_size = Entry::entry_size;
         state->tranche_id = tranche_id;
         state->table_handle = DSHASH_HANDLE_INVALID;
         state->area_handle = DSA_HANDLE_INVALID;
@@ -132,6 +150,9 @@ class dshash {
         LWLockRegisterTranche(tranche_id, init_tranche_name);
 
         LWLockInitialize(&state->lock, tranche_id);
+        state->magic = shared_magic;
+        state->layout_version = shared_layout_version;
+        state->entry_size = Entry::entry_size;
         state->tranche_id = tranche_id;
         state->table_handle = DSHASH_HANDLE_INVALID;
         state->area_handle = DSA_HANDLE_INVALID;
@@ -153,31 +174,30 @@ class dshash {
 
       auto* state = static_cast<shared_state*>(segment_ptr);
 
+      // The check and the attach happen under the segment lock: the handles are
+      // written once by the creating backend, and a backend that attaches a
+      // segment created by a different library version must fail closed.
       dsa_area* area = nullptr;
       dshash_table* table = nullptr;
 
-      if (state->area_handle == DSA_HANDLE_INVALID) {
-        LWLockAcquire(&state->lock, LW_EXCLUSIVE);
+      LWLockAcquire(&state->lock, LW_EXCLUSIVE);
 
-        if (state->area_handle == DSA_HANDLE_INVALID) {
-          area = dsa_create(state->tranche_id);
-          dsa_pin(area);
-          dsa_pin_mapping(area);
-
-          dshash_parameters params = make_parameters(state->tranche_id);
-          table = dshash_create(area, &params, nullptr);
-
-          state->table_handle = dshash_get_hash_table_handle(table);
-          state->area_handle = dsa_get_handle(area);
-        } else {
-          area = dsa_attach(state->area_handle);
-          dsa_pin_mapping(area);
-
-          dshash_parameters params = make_parameters(state->tranche_id);
-          table = dshash_attach(area, &params, state->table_handle, nullptr);
-        }
-
+      if (state->magic != shared_magic || state->layout_version != shared_layout_version ||
+          state->entry_size != Entry::entry_size) {
         LWLockRelease(&state->lock);
+        throw dshash_exception("shared memory cache layout mismatch; restart PostgreSQL after replacing the module");
+      }
+
+      if (state->area_handle == DSA_HANDLE_INVALID) {
+        area = dsa_create(state->tranche_id);
+        dsa_pin(area);
+        dsa_pin_mapping(area);
+
+        dshash_parameters params = make_parameters(state->tranche_id);
+        table = dshash_create(area, &params, nullptr);
+
+        state->table_handle = dshash_get_hash_table_handle(table);
+        state->area_handle = dsa_get_handle(area);
       } else {
         area = dsa_attach(state->area_handle);
         dsa_pin_mapping(area);
@@ -185,6 +205,8 @@ class dshash {
         dshash_parameters params = make_parameters(state->tranche_id);
         table = dshash_attach(area, &params, state->table_handle, nullptr);
       }
+
+      LWLockRelease(&state->lock);
 
       if (table == nullptr) {
         throw dshash_exception("dshash_attach returned null");
@@ -259,6 +281,21 @@ class dshash {
 
   bool erase(const void* key) {
     return pg_try([&]() { return dshash_delete_key(table_, key); });
+  }
+
+  // Deletes an entry that the caller already holds a lock on. dshash_delete_entry
+  // releases that lock, so the caller must not hold any other lock on the same
+  // partition and must not use the reference afterwards.
+  void erase_locked(entry_ref& locked_entry) {
+    pg_assert_noerror(
+        [&]() {
+          Entry* entry = locked_entry.release();
+
+          if (entry != nullptr && table_ != nullptr) {
+            dshash_delete_entry(table_, entry);
+          }
+        },
+        "erase_locked");
   }
 };
 

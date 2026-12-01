@@ -10,10 +10,17 @@ task-oriented introduction, see
 | Setting | Value | Purpose |
 | --- | --- | --- |
 | `oauth_validator_libraries` | `pg_oidc_validator` | Permits the module as an OAuth validator. Required. |
-| `authentication_timeout` | seconds | PostgreSQL aborts slow authentication attempts. Keep it above `pg_oidc_validator.http_timeout`. |
+| `authentication_timeout` | seconds | PostgreSQL aborts slow authentication attempts. See the time budget below. |
 
 The module does not need `shared_preload_libraries`. It creates its shared
 cache on first use.
+
+Each authentication attempt stays within this budget: one discovery request,
+one JWKS request, at most one rotation refresh, and at most two waits for other
+backends, each bounded by the smaller of `http_timeout` and 5 seconds. With the
+defaults, a single attempt therefore completes in about 40 seconds in the worst
+case, which is below the default `authentication_timeout` of 60 seconds. An
+attempt normally takes one cache lookup and no network access.
 
 The module reads its configuration from PostgreSQL custom settings and from
 `pg_hba.conf`. All settings that start with `pg_oidc_validator.` are read with

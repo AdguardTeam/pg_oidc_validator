@@ -1,6 +1,7 @@
 *.bc
 *.o
 *.so
+*.d
 
 # RPM packaging artifacts
 /packaging/rpm/output/
@@ -17,3 +18,7 @@
 
 # Integration test helper binary
 /oauth_conn_test
+
+# Core dumps
+core
+core.*

@@ -116,6 +116,10 @@ extern "C" void _PG_init() {
       gettext_noop("HTTPS certificate verification stays enabled. Enable only when a trusted internal endpoint "
                    "cannot serve HTTPS."),
       &allow_insecure_http, false, PGC_SIGHUP, 0, nullptr, nullptr, nullptr);
+
+  // Reject misspelled pg_oidc_validator.* settings instead of silently keeping
+  // them as unused placeholders.
+  MarkGUCPrefixReserved("pg_oidc_validator");
 }
 
 namespace {
@@ -314,7 +318,7 @@ bool validate_token(const ValidatorModuleState* state, const char* token, const 
   try {
     pg::pg_try([&]() { pg::http_cache::get_instance().attach(); });
   } catch (const pg::postgres_exception& ex) {
-    elog(WARNING, "Failed to attach to HTTP cache: %s", ex.what());
+    elog(COMMERROR, "Failed to attach to HTTP cache: %s", ex.what());
   }
 
   // Validator delegation would let a valid token assume any role, because this

@@ -123,9 +123,7 @@ std::string get_required_parameter(picojson::object const& key_object, std::stri
 
 jwt_verifier configure_verifier_with_jwks(const std::string& issuer, const picojson::value& jwksInfo,
                                           const std::string& required_kid) {
-  std::string expected_issuer = issuer;
-
-  auto verifier = jwt::verify().with_issuer(expected_issuer);
+  auto verifier = jwt::verify().with_issuer(issuer);
 
   if (!jwksInfo.is<picojson::object>()) {
     throw std::runtime_error("JWKS info is not a JSON object");
@@ -164,7 +162,12 @@ jwt_verifier configure_verifier_with_jwks(const std::string& issuer, const picoj
     } else if (kty == "oct") {
       configure_hmac_key(key_object, kid, alg, verifier);
     } else {
-      throw std::runtime_error("Unsupported key type: " + kty + " (kid: " + kid + ")");
+      std::string message = "Unsupported key type: ";
+      message += kty;
+      message += " (kid: ";
+      message += kid;
+      message += ")";
+      throw std::runtime_error(message);
     }
 
     break;
@@ -195,7 +198,7 @@ scopes_t parse_jwt_scopes(const picojson::value& jsonScopes) {
   }
   if (jsonScopes.is<std::string>()) {
     std::istringstream iss(jsonScopes.get<std::string>());
-    return scopes_t(std::istream_iterator<std::string>(iss), std::istream_iterator<std::string>{});
+    return {std::istream_iterator<std::string>(iss), std::istream_iterator<std::string>{}};
   }
 
   return {};

@@ -240,9 +240,11 @@ Consequences:
   on demand.
 - A backend that is not in the middle of an authentication does nothing. There
   is no cache warmer and no periodic refresh.
-- The shared memory layout is versioned by segment name. A replaced library
-  creates a new segment, and an old backend keeps its own. Restart PostgreSQL
-  after you replace the library to discard the old segment.
+- The shared memory layout is versioned by segment name and checked by a magic
+  number, a layout version, and the entry size. A replaced library creates a new
+  segment, and an old backend keeps its own. If a segment does not match the
+  expected layout, the module rejects access with a message that asks for a
+  restart instead of reading foreign memory.
 
 ## Configuration lifecycle
 

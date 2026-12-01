@@ -1,9 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
-enum class url_scheme { https, http, file, unsupported };
+enum class url_scheme : std::uint8_t { https, http, file, unsupported };
 
 // Classifies a URL against the schemes the validator is willing to fetch.
 url_scheme classify_url_scheme(std::string_view url);

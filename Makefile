@@ -34,7 +34,10 @@ SHLIB_LINK += -static-libstdc++
 endif
 
 %.o: %.cpp
-	$(CXX) $(CXXFLAGS) $(CPPFLAGS) $(PG_CPPFLAGS) -c -o $@ $<
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) $(PG_CPPFLAGS) -MMD -MP -c -o $@ $<
+
+# Header dependencies, so that a changed header rebuilds every object that uses it.
+-include $(OBJS:.o=.d)
 
 oauth_conn_test: src/oauth_conn_test.o
 	$(CXX) -o $@ $< -L$(libdir) -lpq

@@ -104,6 +104,13 @@ CLIENT_ISSUER="${ISSUER_EU}"
 client_oauth_params() { printf 'oauth_issuer=%s/.well-known/openid-configuration oauth_client_id=pg-oidc-it' "${CLIENT_ISSUER}"; }
 use_prod_issuer() { CLIENT_ISSUER="${ISSUER_EU}"; }
 use_dev_issuer() { CLIENT_ISSUER="${ISSUER_DEV}"; }
+# A validator bug must fail the test instead of hanging it.
+if command -v timeout >/dev/null 2>&1; then
+  TIMEOUT="timeout 30"
+else
+  TIMEOUT=""
+fi
+
 PASS=0
 FAIL=0
 CLEANUP_PROVIDER_PID=""
@@ -133,7 +140,7 @@ check_allowed() {
   local name="$1" role="$2" extra="$3" token="$4" sql="$5" expected="${6:-}"
 
   local output
-  if output=$("${CLIENT}" "host=127.0.0.1 port=${PGPORT} dbname=testdb user=${role} $(client_oauth_params) ${extra}" \
+  if output=$(${TIMEOUT} "${CLIENT}" "host=127.0.0.1 port=${PGPORT} dbname=testdb user=${role} $(client_oauth_params) ${extra}" \
       "${sql}" "${token}" 2>&1); then
     if [ -n "${expected}" ] && ! grep -qF -- "${expected}" <<<"${output}"; then
       fail "${name}: expected '${expected}' in output, got '${output}'"
@@ -153,7 +160,7 @@ check_denied() {
   log_offset=$(wc -c <"${PG_LOG}" 2>/dev/null || echo 0)
 
   local output
-  if output=$("${CLIENT}" "host=127.0.0.1 port=${PGPORT} dbname=testdb user=${role} $(client_oauth_params) ${extra}" \
+  if output=$(${TIMEOUT} "${CLIENT}" "host=127.0.0.1 port=${PGPORT} dbname=testdb user=${role} $(client_oauth_params) ${extra}" \
       "SELECT 1" "${token}" 2>&1); then
     fail "${name}: connection should have failed but succeeded"
     return
@@ -561,6 +568,37 @@ if grep -qF "pg_oidc_validator.issuers" "${PG_LOG}"; then
   pass "invalid configuration is reported in the server log"
 else
   fail "invalid configuration was not reported in the server log"
+fi
+
+# ---------------------------------------------------------------------------
+log "Expired cache entries"
+# ---------------------------------------------------------------------------
+# Restart with a zero lifetime so that every stored entry is already expired.
+# The next lookup must delete it and fetch again instead of waiting on the
+# partition lock that the lookup holds.
+sed -i 's/^pg_oidc_validator\.jwks_cache_ttl = .*/pg_oidc_validator.jwks_cache_ttl = 0/' "${PGDATA}/postgresql.conf"
+sed -i 's/^pg_oidc_validator\.jwks_max_stale = .*/pg_oidc_validator.jwks_max_stale = 0/' "${PGDATA}/postgresql.conf"
+python3 - "${PGDATA}/postgresql.conf" "${ISSUERS_JSON}" <<'PYEOF'
+import re, sys
+path, value = sys.argv[1], sys.argv[2]
+text = open(path).read()
+text = re.sub(r"^pg_oidc_validator\.issuers = .*$", "pg_oidc_validator.issuers = '" + value + "'", text, flags=re.M)
+open(path, "w").write(text)
+PYEOF
+pg_ctl -D "${PGDATA}" -m fast restart -l "${PG_LOG}" >/dev/null
+
+expiry_before=$(jwks_request_count "${ISSUER_US}")
+check_allowed "authentication refetches an expired JWKS" dnsbackend_us "sslmode=disable" "${token_us}" \
+  "SELECT 1" "1"
+sleep 2
+check_allowed "authentication after expiry does not hang" dnsbackend_us "sslmode=disable" "${token_us}" \
+  "SELECT 1" "1"
+expiry_after=$(jwks_request_count "${ISSUER_US}")
+expiry_delta=$((expiry_after - expiry_before))
+if [ "${expiry_delta}" = "2" ]; then
+  pass "two expired lookups caused two JWKS requests"
+else
+  fail "unexpected JWKS request count after expiry: ${expiry_delta}"
 fi
 
 # ---------------------------------------------------------------------------

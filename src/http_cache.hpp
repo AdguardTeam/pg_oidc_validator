@@ -116,30 +116,39 @@ class http_cache {
       }
 
       if (key.length() > max_key_len) {
-        elog(WARNING, "Cache key too long: %zu > %zu", key.length(), max_key_len);
-        return std::nullopt;
-      }
-
-      auto entry_ref = cache_->find(key.c_str(), false);
-
-      if (!entry_ref.has_value()) {
+        elog(COMMERROR, "Cache key too long: %zu > %zu", key.length(), max_key_len);
         return std::nullopt;
       }
 
       const time_t now = time(nullptr);
 
-      if (now >= entry_ref->get()->usable_until) {
-        cache_->erase(key.c_str());
-        return std::nullopt;
+      {
+        auto entry_ref = cache_->find(key.c_str(), false);
+
+        if (!entry_ref.has_value()) {
+          return std::nullopt;
+        }
+
+        if (now < entry_ref->get()->usable_until) {
+          // A payload fetched from a different URL must never be reused.
+          if (std::string_view(entry_ref->get()->source.data()) != source) {
+            return std::nullopt;
+          }
+
+          return cached_payload{.payload = std::string(entry_ref->get()->payload.data()),
+                                .fresh = now < entry_ref->get()->fresh_until};
+        }
       }
 
-      // A payload fetched from a different URL must never be reused.
-      if (std::string_view(entry_ref->get()->source.data()) != source) {
-        return std::nullopt;
+      // Delete the expired entry with an exclusive lock on it. dshash_delete_key
+      // must not be called while a lock on that partition is held.
+      auto expired = cache_->find(key.c_str(), true);
+
+      if (expired.has_value() && now >= expired->get()->usable_until) {
+        cache_->erase_locked(*expired);
       }
 
-      return cached_payload{.payload = std::string(entry_ref->get()->payload.data()),
-                            .fresh = now < entry_ref->get()->fresh_until};
+      return std::nullopt;
     });
   }
 
@@ -151,12 +160,12 @@ class http_cache {
       }
 
       if (key.length() > max_key_len || source.length() > max_source_len) {
-        elog(WARNING, "Cache key or source URL too long");
+        elog(COMMERROR, "Cache key or source URL too long");
         return false;
       }
 
       if (payload.length() > max_payload_len) {
-        elog(WARNING, "HTTP response too large for cache: %zu > %zu", payload.length(), max_payload_len);
+        elog(COMMERROR, "HTTP response too large for cache: %zu > %zu", payload.length(), max_payload_len);
         return false;
       }
 

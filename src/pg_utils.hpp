@@ -2,6 +2,8 @@
 
 extern "C" {
 #include "postgres.h"
+//
+#include "storage/lwlock.h"
 #include "utils/elog.h"
 #include "utils/memutils.h"
 }
@@ -18,6 +20,29 @@ class postgres_exception : public std::runtime_error {
  public:
   explicit postgres_exception(const std::string& msg) : std::runtime_error(msg) {}
 };
+
+namespace detail {
+
+struct lock_counter {
+  int held;
+};
+
+inline void count_held_lock(LWLock* /*lock*/, LWLockMode /*mode*/, void* arg) {
+  static_cast<lock_counter*>(arg)->held++;
+}
+
+// PostgreSQL releases LWLocks during transaction abort, not during error
+// recovery. Converting an error into a C++ exception while a lock is held would
+// keep that lock for the life of the backend, so such an error must continue
+// through PostgreSQL's normal abort path instead.
+inline bool lwlocks_held() {
+  lock_counter counter{0};
+
+  ForEachLWLockHeldByMe(count_held_lock, &counter);
+  return counter.held > 0;
+}
+
+}  // namespace detail
 
 template <typename Func>
 auto pg_try(Func&& func) -> decltype(func()) {
@@ -40,6 +65,10 @@ auto pg_try(Func&& func) -> decltype(func()) {
     PG_CATCH();
     {
       MemoryContextSwitchTo(old_context);
+
+      if (detail::lwlocks_held()) {
+        PG_RE_THROW();
+      }
 
       ErrorData* edata = CopyErrorData();
       FlushErrorState();
@@ -77,6 +106,10 @@ auto pg_try(Func&& func) -> decltype(func()) {
     PG_CATCH();
     {
       MemoryContextSwitchTo(old_context);
+
+      if (detail::lwlocks_held()) {
+        PG_RE_THROW();
+      }
 
       ErrorData* edata = CopyErrorData();
       FlushErrorState();
