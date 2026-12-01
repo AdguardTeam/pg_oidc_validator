@@ -8,7 +8,9 @@ extern "C" {
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <ctime>
 #include <optional>
@@ -19,6 +21,14 @@ extern "C" {
 #include "pg_utils.hpp"
 
 namespace pg {
+
+// Monotonic request-start timestamp used for cache ordering. Microseconds
+// distinguish two requests that start in the same second, and steady_clock is
+// comparable across the backends of one server.
+inline std::int64_t request_start_micros() {
+  return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
 
 // A single shared-memory cache entry. Entries are keyed by a short logical name
 // (a URL for the single-issuer path, "jwks:<issuer>" for the multi-issuer path)
@@ -39,9 +49,9 @@ struct http_cache_entry {
   // usable until usable_until, but only when a refresh attempt fails.
   time_t fresh_until;
   time_t usable_until;
-  // When the request that produced this payload started. A later request must
-  // not be overwritten by a response from a request that started earlier.
-  time_t request_started_at;
+  // Monotonic start time of the request that produced this payload, in
+  // microseconds. A later request must not be overwritten by an earlier one.
+  std::int64_t request_started_at;
   // The payload was invalidated but the ordering metadata is kept, so that an
   // older in-flight response cannot repopulate the entry.
   bool tombstone;
@@ -110,8 +120,9 @@ class http_cache {
     return entry->payload;
   }
 
-  bool put(const std::string& url, const std::string& payload, int max_age_seconds) {
-    return store(url, url, payload, max_age_seconds, 0);
+  bool put(const std::string& url, const std::string& payload, int max_age_seconds,
+           std::int64_t request_started_at = 0) {
+    return store(url, url, payload, max_age_seconds, 0, request_started_at);
   }
 
   // Multi-issuer helpers.
@@ -150,7 +161,7 @@ class http_cache {
   // Returns false when the payload was not stored: it is too large, it is empty,
   // or a response from a later request is already cached.
   bool store(const std::string& key, const std::string& source, const std::string& payload, int fresh_seconds,
-             int stale_seconds, time_t request_started_at = 0) {
+             int stale_seconds, std::int64_t request_started_at = 0) {
     return pg_try([&]() -> bool {
       if (!cache_.has_value()) {
         return false;
@@ -171,7 +182,7 @@ class http_cache {
       }
 
       const time_t now = time(nullptr);
-      const time_t started = request_started_at == 0 ? now : request_started_at;
+      const std::int64_t started = request_started_at == 0 ? request_start_micros() : request_started_at;
       const time_t fresh_until = now + std::max(fresh_seconds, 0);
       const time_t usable_until = fresh_until + std::max(stale_seconds, 0);
 
@@ -203,7 +214,7 @@ class http_cache {
   // so that a response from an older in-flight request cannot store its stale
   // payload afterwards. A response that started later may replace the
   // tombstone.
-  void invalidate(const std::string& key, const std::string& source, time_t started) {
+  void invalidate(const std::string& key, const std::string& source, std::int64_t started) {
     pg_try([&]() {
       if (!cache_.has_value() || key.length() > max_key_len || source.length() > max_source_len) {
         return;
@@ -227,7 +238,7 @@ class http_cache {
   // Releases the refresh throttle after a response that must not be cached, so
   // that waiting backends can fetch the document themselves. The acquisition
   // time guards against deleting a slot that another backend acquired later.
-  void release_refresh_slot(const std::string& key, time_t acquired_at) {
+  void release_refresh_slot(const std::string& key, std::int64_t acquired_at) {
     pg_try([&]() {
       if (!cache_.has_value() || key.length() > max_key_len) {
         return;
@@ -257,13 +268,14 @@ class http_cache {
     });
   }
 
-  std::optional<time_t> try_acquire_refresh_slot(const std::string& key, int interval_seconds) {
-    return pg_try([&]() -> std::optional<time_t> {
+  std::optional<std::int64_t> try_acquire_refresh_slot(const std::string& key, int interval_seconds) {
+    return pg_try([&]() -> std::optional<std::int64_t> {
       if (!cache_.has_value() || key.length() > max_key_len) {
         return std::nullopt;
       }
 
       const time_t now = time(nullptr);
+      const std::int64_t started = request_start_micros();
 
       {
         auto entry_ref = cache_->find(key.c_str(), true);
@@ -274,9 +286,9 @@ class http_cache {
           }
 
           entry_ref->get()->usable_until = now + std::max(interval_seconds, 1);
-          entry_ref->get()->request_started_at = now;
+          entry_ref->get()->request_started_at = started;
           entry_ref->get()->tombstone = false;
-          return now;
+          return started;
         }
       }
 
@@ -290,9 +302,9 @@ class http_cache {
       copy_string(entry_ref->source, "");
       entry_ref->fresh_until = now;
       entry_ref->usable_until = now + std::max(interval_seconds, 1);
-      entry_ref->request_started_at = now;
+      entry_ref->request_started_at = started;
       entry_ref->tombstone = false;
-      return now;
+      return started;
     });
   }
 };

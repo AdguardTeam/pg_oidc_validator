@@ -112,7 +112,7 @@ class store {
       return extract_jwks_uri(parse_json_or_throw(body, "OIDC discovery document"), issuer_,
                               settings_.http.allow_insecure_http);
     } catch (const std::exception&) {
-      cache_->invalidate(discovery_key_, url, time(nullptr));
+      cache_->invalidate(discovery_key_, url, pg::request_start_micros());
       throw;
     }
   }
@@ -125,7 +125,7 @@ class store {
       return parse_signing_keys(parse_json_or_throw(body, "JWKS document"));
     } catch (const std::exception&) {
       // Do not keep serving a body that cannot be parsed.
-      cache_->invalidate(jwks_key_, uri, time(nullptr));
+      cache_->invalidate(jwks_key_, uri, pg::request_start_micros());
       throw;
     }
   }
@@ -141,7 +141,7 @@ class store {
     }
 
     http_client http;
-    const time_t started = time(nullptr);
+    const std::int64_t started = pg::request_start_micros();
     const http_response response = http.fetch(uri, settings_.http);
 
     std::vector<signing_key> keys;
@@ -187,7 +187,7 @@ class store {
 
       if (acquired.has_value()) {
         http_client http;
-        const time_t started = time(nullptr);
+        const std::int64_t started = pg::request_start_micros();
 
         try {
           const http_response response = http.fetch(url, settings_.http);
