@@ -14,6 +14,7 @@ module TestHelpers
   PGDATA = File.join(SCRIPT_DIR, 'pgdata')
   PGPORT = 5432
   KEYCLOAK_PORT = 8443
+  KEYCLOAK_IMAGE = ENV.fetch('KEYCLOAK_IMAGE', 'quay.io/keycloak/keycloak:latest')
   KEYCLOAK_URL = "https://localhost:#{KEYCLOAK_PORT}/realms/pgrealm"
   KEYCLOAK_USER = "testuser"
   KEYCLOAK_PASSWORD = "asdfasdf"
@@ -74,7 +75,7 @@ module TestHelpers
   end
 
   def setup_keycloak
-    run_command("#{container_runtime} ps -q --filter 'ancestor=quay.io/keycloak/keycloak:latest' | xargs -r #{container_runtime} stop", allow_failure: true)
+    run_command("#{container_runtime} ps -q --filter 'ancestor=#{KEYCLOAK_IMAGE}' | xargs -r #{container_runtime} stop", allow_failure: true)
     sleep 2
 
     cmd = [
@@ -86,7 +87,7 @@ module TestHelpers
       "-e KC_HTTPS_CERTIFICATE_KEY_FILE=/keys/key.pem",
       "-v #{File.join(SCRIPT_DIR, 'import')}:/opt/keycloak/data/import",
       "-v #{File.join(SCRIPT_DIR, 'keys')}:/keys/",
-      "quay.io/keycloak/keycloak:latest",
+      KEYCLOAK_IMAGE,
       "start-dev --import-realm"
     ].join(' ')
 
@@ -98,7 +99,7 @@ module TestHelpers
   end
 
   def cleanup_keycloak
-    run_command("#{container_runtime} ps -q --filter 'ancestor=quay.io/keycloak/keycloak:latest' | xargs -r #{container_runtime} stop", allow_failure: true)
+    run_command("#{container_runtime} ps -q --filter 'ancestor=#{KEYCLOAK_IMAGE}' | xargs -r #{container_runtime} stop", allow_failure: true)
   end
 
   def extract_device_code(output)

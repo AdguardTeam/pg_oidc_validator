@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+#
+# Test-only overlay for the CloudNativePG validation job.
+#
+# It starts from the image produced by docker/cnpg/Dockerfile, which already
+# contains the packaged release artifact, and adds the throwaway CA used by the
+# host mock OIDC provider. The validator module itself is not modified.
+ARG TEST_BASE_IMAGE
+
+FROM ${TEST_BASE_IMAGE}
+
+USER root
+COPY certs/ca.crt /usr/local/share/ca-certificates/pg-oidc-validator-test-ca.crt
+RUN update-ca-certificates
+USER postgres

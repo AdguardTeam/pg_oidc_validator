@@ -2,12 +2,19 @@
 
 End-to-end test for pg_oidc_validator using Keycloak.
 
+The browserless suite in [integration](integration/README.md) is the primary
+test path. This suite keeps the original upstream device-flow coverage.
+
 ## Prerequisites
 
 - PostgreSQL 18 with pg_oidc_validator installed
+- `libpq-oauth` for the `psql` OAuth client
 - Podman or Docker (Podman is preferred and automatically detected; Docker is used as fallback)
 - Ruby with bundler
 - Chrome/Chromium with chromedriver
+
+Set `KEYCLOAK_IMAGE` to pin the Keycloak image. The default is
+`quay.io/keycloak/keycloak:latest`.
 
 ## Setup
 
