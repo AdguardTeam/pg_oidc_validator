@@ -51,15 +51,17 @@ bool has_verify_operation(const picojson::object& object) {
 void import_key(const picojson::object& object, const std::string& kid, const std::string& kty, signing_key& key) {
   try {
     if (kty == "RSA") {
-      key.pem = jwt::helper::create_public_key_from_rsa_components(required_string(object, "n", kid),
-                                                                   required_string(object, "e", kid));
+      const std::string modulus = required_string(object, "n", kid);
+      const std::string exponent = required_string(object, "e", kid);
+      key.pem = jwt::helper::create_public_key_from_rsa_components(modulus, exponent);
       return;
     }
 
     const std::string crv = required_string(object, "crv", kid);
+    const std::string x = required_string(object, "x", kid);
+    const std::string y = required_string(object, "y", kid);
     key.crv = crv;
-    key.pem = jwt::helper::create_public_key_from_ec_components(crv, required_string(object, "x", kid),
-                                                                required_string(object, "y", kid));
+    key.pem = jwt::helper::create_public_key_from_ec_components(crv, x, y);
   } catch (const std::exception& ex) {
     throw std::runtime_error("invalid JWK for kid \"" + kid + "\": " + ex.what());
   }
