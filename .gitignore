@@ -1,13 +1,15 @@
 *.bc
 *.o
 *.so
-
-# RPM packaging artifacts
 /packaging/rpm/output/
 /packaging/rpm/pg_oidc_validator-test.rpm
-
-# Test artifacts
 /test/pgdata/
 /test/*.log
 /test/.bundle/
 /test-logs/
+/test/integration/.work/
+/.localtest/
+/dist/
+/dist-amd64/
+oauth_conn_test
+/test/unit/jwk_test

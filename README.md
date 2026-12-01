@@ -6,21 +6,45 @@ This library should support most providers that implement OIDC and provide a val
 
 ## Getting started
 
-### Nightly builds
+### Releases
 
-Experimental packages are available on github:
+AdGuard publishes versioned archives on the
+[releases page](https://github.com/AdguardTeam/pg_oidc_validator/releases).
+Each archive contains the shared library for one PostgreSQL major version
+and one CPU architecture.
 
-**Debian/Ubuntu:**
-- Binaries for Ubuntu 24.04 are available [here](https://github.com/Percona-Lab/pg_oidc_validator/releases/tag/latest).
+Supported platforms:
 
-**RHEL/Oracle Linux/Rocky Linux:**
-- RPM packages for OL8 and OL9 are available [here](https://github.com/Percona-Lab/pg_oidc_validator/releases/tag/latest).
+- PostgreSQL 18.
+- Linux `amd64` and Linux `arm64`.
+- glibc 2.32 or newer, OpenSSL 3, and a libcurl built with OpenSSL.
+
+For each archive, download the file and the `SHA256SUMS` asset from the
+same release, verify the checksum, extract the archive, and install
+`lib/pg_oidc_validator.so` into the PostgreSQL library directory:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf pg_oidc_validator-v<version>-pg18-linux-<arch>.tar.gz
+install -m 0755 lib/pg_oidc_validator.so "$(pg_config --pkglibdir)/pg_oidc_validator.so"
+```
+
+The archive also contains `BUILD-INFO.json`, which records the source
+commit, the upstream base revision, the compiler, and the runtime packages.
+
+See [docs/reference/ARTIFACTS.md](docs/reference/ARTIFACTS.md) for the
+artifact format and [docs/RUNTIME.md](docs/RUNTIME.md) for the runtime
+dependencies.
+
+A tested CloudNativePG image example is in
+[docker/cnpg](docker/cnpg/README.md). It installs a pinned release archive
+when the image is built and needs no build tools in the final image.
 
 ### Building from Source
 
 To build and install from sources, use `make USE_PGXS=1 install -j`.
 
-  > **__NOTE__:** A a C++23 compiler and standard library is required to build pg_oidc_validator.
+  > **__NOTE__:** A C++23 compiler and standard library is required to build pg_oidc_validator.
 
 ## Configuration
 
@@ -103,7 +127,31 @@ Specifying `scope=""` disables scope validation.
 
 ## Testing
 
-The validator has a basic test suite, documented under [test/README.md](test/README.md).
+The repository has two test suites:
+
+- [test/integration](test/integration/README.md) runs against a real
+  PostgreSQL 18 server and a local mock OIDC provider. It covers JWT
+  validation, multiple issuers, identity mapping, JWKS caching and
+  rotation, and TLS and non-TLS connections. It needs no browser.
+- [test/README.md](test/README.md) describes the upstream Keycloak
+  device-flow suite, which uses a browser.
+
+Unit tests for JWKS key selection and scope parsing run with
+`make USE_PGXS=1 unit-tests`.
+
+## Documentation
+
+- [Continuous integration](docs/CI.md): build and test matrix, runners,
+  limitations, and local reproduction.
+- [Release artifacts](docs/reference/ARTIFACTS.md): names, layout,
+  metadata, checksums, versioning, and tested images.
+- [Releasing](docs/RELEASING.md): tag, approve, and publish a release.
+- [Upstream synchronization](docs/UPSTREAM.md): upstream base, how to
+  update it, and how to contribute a fix upstream.
+- [Runtime dependencies](docs/RUNTIME.md): ELF audit, packages, and
+  static linking decisions.
+- [CloudNativePG image](docker/cnpg/README.md): tested image, build, and
+  cluster configuration.
 
 ## Examples
 

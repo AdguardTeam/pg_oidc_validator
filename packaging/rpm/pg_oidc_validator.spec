@@ -1,12 +1,12 @@
 Name:           pg_oidc_validator
-Version:        0.3
+Version:        1.1.0
 Release:        1%{?dist}
 Summary:        PostgreSQL OAuth/OIDC token validator extension
 
 %global debug_package %{nil}
 
 License:        Apache-2.0
-URL:            https://github.com/Percona-Lab/pg_oidc_validator
+URL:            https://github.com/AdguardTeam/pg_oidc_validator
 Source0:        %{name}-%{version}.tar.gz
 
 BuildRequires:  gcc-toolset-13

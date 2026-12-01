@@ -35,8 +35,8 @@ COPY . /build/
 
 RUN mkdir -p /root/rpmbuild/SOURCES && \
     tar --exclude='.git' --exclude='./packaging' --exclude='./test' \
-        -czf /root/rpmbuild/SOURCES/pg_oidc_validator-0.3.tar.gz \
-        --transform='s,^,pg_oidc_validator-0.3/,' .
+        -czf /root/rpmbuild/SOURCES/pg_oidc_validator-1.1.0.tar.gz \
+        --transform='s,^,pg_oidc_validator-1.1.0/,' .
 
 RUN cp packaging/rpm/pg_oidc_validator.spec /root/rpmbuild/SPECS/
 

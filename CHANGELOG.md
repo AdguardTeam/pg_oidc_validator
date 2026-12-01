@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Versioned release archives for PostgreSQL 18 on Linux `amd64` and
+  `arm64`, with SHA-256 checksums, build metadata, and provenance
+  attestations.
+- A tested CloudNativePG image example that installs a pinned release
+  archive without compiling the module in the image.
+
+### Changed
+
+- The version reported by `pg_get_loaded_modules()` now matches the
+  release version of the archive.
+- Release builds link libcrypto explicitly and export only the
+  PostgreSQL entry points.
+
+### Fixed
+
+- HTTP responses that carry `Cache-Control: max-age` are now cached. The
+  header callback no longer clears the parsed value on a later header
+  line.
+- Removing an expired shared-memory cache entry no longer deadlocks the
+  backend that found the expired entry.
+
 ## [1.1.0]
 
 ### Added

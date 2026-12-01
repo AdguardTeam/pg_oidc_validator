@@ -1,0 +1,74 @@
+name: Upstream Keycloak E2E
+
+# Runs the upstream RSpec device-flow test against a real Keycloak. The new
+# integration suite in test/integration covers the same authentication paths
+# without a browser; this job keeps the original end-to-end flow covered.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keycloak-e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  keycloak-device-flow:
+    name: Keycloak device flow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.4
+      PGBIN: /usr/lib/postgresql/18/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install PostgreSQL 18 and build dependencies
+        run: ci/install-test-deps.sh
+
+      - name: Install client and test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends \
+            libpq-oauth ruby-full ruby-bundler
+          google-chrome --version || true
+
+      - name: Build and install the module
+        run: |
+          set -euo pipefail
+          make USE_PGXS=1 with_llvm=no -j"$(nproc)"
+          sudo make USE_PGXS=1 with_llvm=no install
+
+      - name: Trust the Keycloak test certificate
+        run: |
+          set -euo pipefail
+          sudo cp test/keys/crt.pem /usr/local/share/ca-certificates/keycloak-test.crt
+          sudo update-ca-certificates
+
+      - name: Install Ruby gems
+        working-directory: test
+        run: |
+          set -euo pipefail
+          bundle config set --local path vendor/bundle
+          bundle install
+
+      - name: Run the upstream RSpec suite
+        working-directory: test
+        run: bundle exec rspec --format documentation
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: keycloak-e2e-logs
+          path: |
+            test/postgres.log
+            test/psql_output.log
+            test/selenium_output.log
+            test/pgdata/log/*
+          if-no-files-found: ignore
+          retention-days: 7

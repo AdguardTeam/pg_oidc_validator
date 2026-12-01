@@ -1,0 +1,141 @@
+# Continuous integration
+
+The pipeline has one required goal: prove that the packaged archive loads and
+authenticates in the intended PostgreSQL runtime. Compilation alone is not a
+passing result.
+
+## Workflows
+
+| Workflow | Trigger | Purpose |
+| --- | --- | --- |
+| `ci.yml` | Pull request, push to `main`, manual | Format, build, unit tests, sanitizers, artifact validation |
+| `release.yml` | Tag `v*-adg.*`, manual dry run | Build, validate, and publish a GitHub Release |
+| `upstream-build.yml` | Pull request with source changes | PostgreSQL contrib Make and Meson builds, clang-tidy |
+| `upstream-e2e.yml` | Pull request, push to `main` | Upstream Keycloak device-flow RSpec suite |
+| `rpm-build.yml` | Pull request with source or RPM changes | RPM packaging build |
+| `format-check.yml` | Pull request, push | clang-format 20 check |
+
+`ci.yml` calls two reusable workflows:
+
+- `_build-binaries.yml` contains the build and packaging matrix.
+- `_validate-artifacts.yml` contains the integration and CNPG image matrix.
+
+The release workflow calls the same two workflows. A release candidate and a
+branch build therefore use the same environment and the same tests.
+
+## Build matrix
+
+| PostgreSQL | Architecture | Runner | Build userspace |
+| --- | --- | --- | --- |
+| 18 | `amd64` | `ubuntu-24.04` | Debian 12 bookworm container |
+| 18 | `arm64` | `ubuntu-24.04-arm` | Debian 12 bookworm container |
+
+The runner architecture and the artifact architecture are the same. The
+build runs inside the pinned `debian:bookworm` image from
+`ci/builder.Dockerfile`, not on the Ubuntu runner userspace. This keeps the
+glibc symbol floor at the CloudNativePG bookworm baseline.
+
+To add a PostgreSQL major, add rows to the matrix in
+`_build-binaries.yml` and `_validate-artifacts.yml`. The artifact name
+includes the major.
+
+## Validation matrix
+
+For each PostgreSQL major and architecture, `_validate-artifacts.yml` runs:
+
+1. **Native integration tests.** The packaged archive is installed into a
+   PostgreSQL 18 server on the runner, and `test/integration/run.sh` runs
+   against that server.
+2. **CNPG image tests.** `docker/cnpg/Dockerfile` builds an image from the
+   packaged archive and the pinned CloudNativePG image. The tests run inside
+   that image and start PostgreSQL with the installed module.
+
+The CNPG job runs for the pinned image in the matrix. It does not claim
+support for other CloudNativePG variants.
+
+## Job details
+
+| Job | What it proves |
+| --- | --- |
+| `format` | Sources match `.clang-format` |
+| `build` | The module compiles, packages, and passes the ELF gate for both architectures |
+| `unit` | JWKS key selection, scopes, Azure scope matching, issuer URL handling |
+| `sanitizers` | Unit tests pass under AddressSanitizer and the full integration suite passes under UndefinedBehaviorSanitizer |
+| `validate / integration` | The packaged archive authenticates in a native PostgreSQL 18 server |
+| `validate / cnpg-image` | The packaged archive loads and authenticates in the pinned CNPG image |
+| `upstream-build` | The upstream contrib Make and Meson builds still work |
+| `upstream-e2e` | The upstream Keycloak device-flow test still works with a browser |
+| `rpm-build` | The RPM packaging still builds |
+
+The native integration suite covers:
+
+- JWT signature, issuer, expiry, and claim checks;
+- RSA and EC key selection by `kid`;
+- `scope` and `scp` claims and empty-scope opt-out;
+- multi-issuer authentication;
+- native PostgreSQL identity mapping through `pg_ident.conf`;
+- rejection of an unauthorized role selection;
+- JWKS caching and key rotation;
+- TLS and non-TLS database connections.
+
+## Runner policy and limitations
+
+- The pipeline uses native GitHub-hosted runners. It does not use QEMU or
+  cross-compilation. An `arm64` artifact is built and tested on an `arm64`
+  runner.
+- If the `ubuntu-24.04-arm` runner is not available to the repository, the
+  arm64 jobs fail. Do not replace them with an emulated build and call the
+  architecture tested.
+- Sanitizers run on `amd64` only. AddressSanitizer instruments the unit
+  test binary. The server module runs under UndefinedBehaviorSanitizer in
+  the full integration suite. AddressSanitizer is not applied to the
+  PostgreSQL server process: preloading its runtime deadlocks server
+  startup in the test environment. UndefinedBehaviorSanitizer reports
+  integer, alignment, bounds, and lifetime errors without a preload.
+- The CNPG jobs need Docker with host networking on the runner. They start a
+  mock OIDC provider on `127.0.0.1` and let the container reach it.
+- The browser-based upstream suite uses the Chrome installation from the
+  GitHub runner image and pins the Keycloak image in the workflow.
+- Only the pinned CloudNativePG image digest is tested. Add a new matrix row
+  after a successful run against another image.
+
+## Caching
+
+The builder image is cached with the GitHub Actions Docker cache
+(`type=gha`). The package installation layers dominate the build time. The
+compiled module is small and is rebuilt on every run.
+
+## Required status checks
+
+Configure branch protection to require:
+
+- `Format`
+- `Build binaries`
+- `Unit tests`
+- `Sanitizers`
+- `Validate artifacts`
+
+The RPM and upstream build workflows provide extra coverage and can be
+required after they have a stable history.
+
+## Reproduce a build locally
+
+```sh
+docker build --build-arg PG_MAJOR=18 -f ci/builder.Dockerfile \
+  -t pg-oidc-builder:18 .
+
+VERSION=1.1.0-adg.1
+ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+mkdir -p dist
+docker run --rm -v "$PWD:/src" -v "$PWD/dist:/out" \
+  -e VERSION -e OUT_DIR=/out -e TARGET_ARCH="$ARCH" -e PG_MAJOR=18 \
+  -e BUILD_IMAGE=debian:bookworm \
+  pg-oidc-builder:18 /src/ci/build.sh
+
+ci/verify-artifact.sh \
+  --artifact "dist/pg_oidc_validator-v${VERSION}-pg18-linux-${ARCH}.tar.gz" \
+  --version "$VERSION" --pg-major 18 --arch "$ARCH"
+```
+
+See `test/integration/README.md` and `test/cnpg/README.md` for the test
+suites.
