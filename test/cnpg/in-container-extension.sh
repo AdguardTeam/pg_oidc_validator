@@ -71,7 +71,7 @@ not_ok() {
 
 connect() {
     local user=$1 issuer=$2 sslmode=$3 token=$4
-    LD_LIBRARY_PATH="$LD_LIBRARY_PATH" "$OAUTH_CLIENT" \
+    LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" "$OAUTH_CLIENT" \
         "host=127.0.0.1 port=${PG_PORT} dbname=postgres user=${user} oauth_issuer=${issuer} oauth_client_id=pgtest sslmode=${sslmode} connect_timeout=10" \
         'select current_user' "$token" 2>&1
 }

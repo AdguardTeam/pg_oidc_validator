@@ -26,7 +26,9 @@ The tag names the PostgreSQL major version (`18`) and the Linux distribution
 another distribution.
 
 Each release publishes a multi-architecture image index and an `IMAGE-DIGESTS`
-asset in the GitHub Release. Pin the digest for production:
+asset in the GitHub Release. If the container package is private, add an
+`imagePullSecrets` entry to the CloudNativePG service account. Pin the digest
+for production:
 
 ```yaml
 image:

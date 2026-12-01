@@ -14,6 +14,11 @@ environment.
   publish.
 - The repository allows GitHub Actions to create releases with the
   `GITHUB_TOKEN`. No personal access token is required.
+- The publish job has `packages: write`, so the `GITHUB_TOKEN` can push to
+  `ghcr.io/adguardteam/pg_oidc_validator`. No personal access token is
+  required.
+- Set the container package visibility after the first release if consumers
+  must pull it without authentication.
 - The source tree is on the commit that will be tagged, and the working tree
   is clean.
 
@@ -50,12 +55,12 @@ The tag push starts `.github/workflows/release.yml`. The workflow:
    authentication tests against a read-only mount of the image;
 6. runs the Kubernetes ImageVolume test with CloudNativePG;
 7. waits for approval of the `release` environment;
-8. generates `SHA256SUMS`, creates build provenance attestations, renders
-   release notes, and creates the GitHub Release with all assets;
-9. builds and pushes the multi-architecture extension image to
+8. builds and pushes the multi-architecture extension image to
    `ghcr.io/adguardteam/pg_oidc_validator`, records the image digests in the
    `IMAGE-DIGESTS` asset, and verifies that the published module is
-   byte-identical to the release archive.
+   byte-identical to the release archive;
+9. generates `SHA256SUMS`, creates build provenance attestations, renders
+   release notes, and creates the GitHub Release with all assets.
 
 A failed build or test stops the pipeline. The publish job does not start.
 

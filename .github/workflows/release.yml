@@ -216,6 +216,12 @@ jobs:
           docker buildx create --name release --driver docker-container --use
           docker buildx inspect --bootstrap >/dev/null
 
+          versioned="${IMAGE}:${PG_MAJOR}-${distribution}-v${VERSION}"
+          if docker buildx imagetools inspect "$versioned" >/dev/null 2>&1; then
+            echo "image ${versioned} already exists; versioned tags are never overwritten" >&2
+            exit 1
+          fi
+
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --build-arg VERSION="$VERSION" \

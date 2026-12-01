@@ -163,6 +163,7 @@ jq -e \
      .extension.postgres_major == $pg_major and
      .extension.architecture == $arch and
      .extension.binary.path == "lib/pg_oidc_validator.so" and
+     .source.commit == .extension.source_commit and
      (.extension.source_commit | test("^[0-9a-f]{40}$")) and
      (.extension.artifact.sha256 | test("^[0-9a-f]{64}$")) and
      (.extension.target_image | test(":[^/:]+@sha256:[0-9a-f]{64}$")) and
