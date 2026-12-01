@@ -69,7 +69,7 @@ begin
   device_code_input.send_keys(options[:device_code])
 
   # Submit device code
-  submit_button = driver.find_element(css: 'input[type="submit"]')
+  submit_button = driver.find_element(css: 'input[type="submit"], button[type="submit"]')
   submit_button.click
 
   # Wait for login page and enter username
