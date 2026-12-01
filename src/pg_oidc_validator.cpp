@@ -9,8 +9,12 @@
 #include "http_client.hpp"
 #include "jwk.hpp"
 
+#ifndef PG_OIDC_VALIDATOR_VERSION
+#define PG_OIDC_VALIDATOR_VERSION "1.1.0"
+#endif
+
 static const char* ModuleName = "pg_oidc_validator";
-static const char* ModuleVersion = "1.1.0";
+static const char* ModuleVersion = PG_OIDC_VALIDATOR_VERSION;
 
 extern "C" {
 #include "postgres.h"
