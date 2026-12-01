@@ -1,3 +1,18 @@
+# Tests
+
+This directory has three test suites:
+
+| Suite | Scope | Command |
+| --- | --- | --- |
+| `unit` | Configuration, JWKS, and claim validation without a server | `make -C unit check` |
+| `integration` | Multi-issuer authentication against PostgreSQL 18 with pre-issued tokens | `integration/run.sh` |
+| `spec` | Device flow through Keycloak, documented below | `bundle exec rspec` |
+
+The `unit` and `integration` suites cover the workload identity path. The
+`integration` script builds and installs the module, starts a local HTTPS OIDC
+provider that plays several clusters, and runs 28 checks. It needs PostgreSQL 18
+server and client binaries, `python3`, `openssl`, and `curl`.
+
 # OAuth Device Flow Test
 
 End-to-end test for pg_oidc_validator using Keycloak.
