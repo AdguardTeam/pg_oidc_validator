@@ -31,8 +31,8 @@ ARG VALIDATOR_ARCHIVE_SHA256=
 
 RUN --mount=type=secret,id=github_token,required=false \
     set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl libcurl4; \
+    apt-get -o Acquire::Retries=5 update; \
+    apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates curl libcurl4; \
     pkglibdir="$(pg_config --pkglibdir)"; \
     artifact="pg_oidc_validator-v${VALIDATOR_VERSION}-pg${PG_MAJOR}-${TARGETOS}-${TARGETARCH}.tar.gz"; \
     base="${RELEASE_BASE_URL}/v${VALIDATOR_VERSION}"; \
@@ -43,8 +43,8 @@ RUN --mount=type=secret,id=github_token,required=false \
     else \
         set --; \
     fi; \
-    curl -fsSL --retry 3 "$@" -o "$artifact" "${base}/${artifact}"; \
-    curl -fsSL --retry 3 "$@" -o SHA256SUMS "${base}/SHA256SUMS"; \
+    curl -fsSL --retry 5 --retry-all-errors "$@" -o "$artifact" "${base}/${artifact}"; \
+    curl -fsSL --retry 5 --retry-all-errors "$@" -o SHA256SUMS "${base}/SHA256SUMS"; \
     if [ -n "${VALIDATOR_ARCHIVE_SHA256}" ]; then \
         echo "${VALIDATOR_ARCHIVE_SHA256}  ${artifact}" | sha256sum -c -; \
     else \

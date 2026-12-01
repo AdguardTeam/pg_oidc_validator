@@ -11,12 +11,12 @@ RUN if [ -f /etc/oracle-release ]; then \
     dnf config-manager --set-enabled crb 2>/dev/null || true
 
 
-RUN dnf install -y \
+RUN dnf install -y --setopt=retries=5 --setopt=timeout=120 \
     https://download.postgresql.org/pub/repos/yum/reporpms/EL-$(rpm -E %{rhel})-x86_64/pgdg-redhat-repo-latest.noarch.rpm && \
     dnf -qy module disable postgresql && \
-    dnf install -y postgresql18-devel postgresql18-server
+    dnf install -y --setopt=retries=5 --setopt=timeout=120 postgresql18-devel postgresql18-server
 
-RUN dnf install -y \
+RUN dnf install -y --setopt=retries=5 --setopt=timeout=120 \
     gcc-toolset-13 \
     gcc-toolset-13-gcc-c++  \
     krb5-devel \

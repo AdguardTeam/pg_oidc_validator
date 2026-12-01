@@ -18,13 +18,14 @@ fi
 codename=${VERSION_CODENAME}
 
 $SUDO install -d /usr/share/postgresql-common/pgdg
-curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc |
+curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL \
+    https://www.postgresql.org/media/keys/ACCC4CF8.asc |
     $SUDO tee /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc >/dev/null
 echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main ${PG_MAJOR}" |
     $SUDO tee /etc/apt/sources.list.d/pgdg.list >/dev/null
 
-$SUDO apt-get update
-$SUDO apt-get install -y --no-install-recommends \
+$SUDO apt-get -o Acquire::Retries=5 update
+$SUDO apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
     build-essential \
     curl \
     jq \

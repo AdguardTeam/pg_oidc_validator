@@ -42,9 +42,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bison build-essential flex libcurl4-openssl-dev libkrb5-dev \
-            libreadline-dev libssl-dev libxml2-dev libxslt-dev libzstd-dev \
-            pkg-config uuid-dev zlib1g-dev
+            bison build-essential flex gettext libcurl4-openssl-dev \
+            libkrb5-dev libreadline-dev libssl-dev libxml2-dev libxslt1-dev \
+            libzstd-dev pkg-config uuid-dev zlib1g-dev
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: postgres/postgres
@@ -72,9 +72,10 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bison build-essential clang-tidy-18 flex libcurl4-openssl-dev \
-            libkrb5-dev libreadline-dev libssl-dev libxml2-dev libxslt-dev \
-            libzstd-dev meson ninja-build pkg-config uuid-dev zlib1g-dev
+            bison build-essential clang-tidy-18 flex gettext \
+            libcurl4-openssl-dev libkrb5-dev libreadline-dev libssl-dev \
+            libxml2-dev libxslt1-dev libzstd-dev meson ninja-build \
+            pkg-config uuid-dev zlib1g-dev
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: postgres/postgres
