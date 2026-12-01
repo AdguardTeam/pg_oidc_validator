@@ -1,0 +1,246 @@
+name: Build extension images
+
+# Build, validate and test the CloudNativePG extension image from the release
+# archives produced by _build-binaries.yml. CI and the release workflow call
+# this workflow, so a release candidate and a merged commit use the same
+# packaging and the same tests.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      artifact_prefix:
+        type: string
+        default: build
+      run_kubernetes:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  PG_MAJOR: 18
+
+jobs:
+  extension-image:
+    name: Extension image linux/${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load pinned build environment
+        run: sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' ci/build.env >> "$GITHUB_ENV"
+
+      - name: Download packaged archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact_prefix }}-pg${{ env.PG_MAJOR }}-linux-${{ matrix.arch }}
+          path: dist
+
+      - name: Set up BuildKit cache
+        run: |
+          set -euo pipefail
+          docker buildx create --name pg-oidc-extension --driver docker-container --use
+          docker buildx inspect --bootstrap
+
+      - name: Build builder image
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --build-arg BASE_IMAGE="${BUILDER_BASE_IMAGE}" \
+            --build-arg PG_MAJOR="${PG_MAJOR}" \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=max \
+            --load \
+            -f ci/builder.Dockerfile \
+            -t "pg-oidc-builder:pg${PG_MAJOR}" .
+
+      - name: Stage the extension image filesystem
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cnpg_image=$(ci/cnpg-image.sh standard-bookworm image)
+          distribution=$(ci/cnpg-image.sh standard-bookworm distribution)
+          artifact=$(ls dist/pg_oidc_validator-v*-pg"${PG_MAJOR}"-linux-"${ARCH}".tar.gz)
+          ci/package-extension.sh \
+            --artifact "$artifact" \
+            --version "$VERSION" \
+            --pg-major "$PG_MAJOR" \
+            --arch "$ARCH" \
+            --cnpg-image "$cnpg_image" \
+            --distribution "$distribution" \
+            --builder-image "pg-oidc-builder:pg${PG_MAJOR}" \
+            --source-commit "${{ github.sha }}" \
+            --out dist/extension
+
+      - name: Verify the extension image filesystem
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          artifact=$(ls dist/pg_oidc_validator-v*-pg"${PG_MAJOR}"-linux-"${ARCH}".tar.gz)
+          ci/verify-extension.sh \
+            --rootfs "dist/extension/rootfs-linux-${ARCH}" \
+            --version "$VERSION" \
+            --pg-major "$PG_MAJOR" \
+            --arch "$ARCH" \
+            --distribution "$(ci/cnpg-image.sh standard-bookworm distribution)" \
+            --artifact "$artifact"
+
+      - name: Build the OCI extension image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          metadata="dist/extension/metadata-linux-${ARCH}.env"
+          value_of() { sed -n "s/^$1=//p" "$metadata" | head -1; }
+          build_version=$(value_of VERSION)
+          distribution=$(value_of DISTRIBUTION)
+          cnpg_image=$(value_of CNPG_IMAGE)
+          created=$(date -u -d "@$(git show -s --format=%ct HEAD)" +%Y-%m-%dT%H:%M:%SZ)
+          docker buildx build \
+            --platform "linux/${ARCH}" \
+            --load \
+            --build-arg TARGETARCH="$ARCH" \
+            --build-arg VERSION="$build_version" \
+            --build-arg PG_MAJOR="$PG_MAJOR" \
+            --build-arg DISTRIBUTION="$distribution" \
+            --build-arg SOURCE_URL="https://github.com/${GITHUB_REPOSITORY}" \
+            --build-arg REVISION="${{ github.sha }}" \
+            --build-arg CNPG_IMAGE="$cnpg_image" \
+            --build-arg CREATED="$created" \
+            -f ci/extension.Dockerfile \
+            -t pg-oidc-extension:test \
+            dist/extension
+
+      - name: Start the mock OIDC provider
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/extension-test"
+          mkdir -p "$work"
+          test/integration/start-mock.sh "$work"
+          test/cnpg/make-tokens.sh "$work" "$work/tokens.env" "${{ inputs.version }}"
+          cp dist/oauth_conn_test "$work/"
+          cp test/cnpg/in-container-extension.sh "$work/"
+          chmod +x "$work/oauth_conn_test" "$work/in-container-extension.sh"
+
+      - name: Validate the extension image inside the CloudNativePG image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          artifact=$(ls dist/pg_oidc_validator-v*-pg"${PG_MAJOR}"-linux-"${ARCH}".tar.gz)
+          test/cnpg/run-extension-image.sh \
+            --image pg-oidc-extension:test \
+            --cnpg-image "$(ci/cnpg-image.sh standard-bookworm image)" \
+            --work "$RUNNER_TEMP/extension-test" \
+            --version "${{ inputs.version }}" \
+            --artifact "$artifact" \
+            --arch "$ARCH"
+
+      - name: Stop the mock OIDC provider
+        if: always()
+        run: |
+          set +e
+          work="$RUNNER_TEMP/extension-test"
+          [ -f "$work/mock.pid" ] && kill "$(cat "$work/mock.pid")"
+
+      - name: Pack the validated roots and image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          tar -C dist/extension --sort=name --owner=0 --group=0 --numeric-owner \
+            -czf "dist/rootfs-linux-${ARCH}.tar.gz" "rootfs-linux-${ARCH}"
+          docker save -o "dist/extension-image-linux-${ARCH}.tar" pg-oidc-extension:test
+          (
+            cd dist
+            sha256sum "rootfs-linux-${ARCH}.tar.gz" "extension-image-linux-${ARCH}.tar" \
+              >"extension-linux-${ARCH}.sha256"
+          )
+
+      - name: Upload the validated extension image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension-pg${{ env.PG_MAJOR }}-linux-${{ matrix.arch }}
+          path: |
+            dist/rootfs-linux-${{ matrix.arch }}.tar.gz
+            dist/extension-image-linux-${{ matrix.arch }}.tar
+            dist/extension-linux-${{ matrix.arch }}.sha256
+            dist/extension/metadata-linux-${{ matrix.arch }}.env
+            dist/extension/system-libraries-linux-${{ matrix.arch }}.json
+            dist/oauth_conn_test
+          if-no-files-found: error
+          retention-days: 7
+
+  kubernetes:
+    name: Kubernetes ImageVolume linux/amd64
+    needs: [extension-image]
+    if: ${{ inputs.run_kubernetes }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load the pinned Kubernetes test environment
+        run: sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' ci/cnpg-test.env >> "$GITHUB_ENV"
+
+      - name: Download the validated extension image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension-pg18-linux-amd64
+          path: dist
+
+      - name: Download the packaged archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact_prefix }}-pg18-linux-amd64
+          path: dist
+
+      - name: Verify the downloaded image checksum
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c extension-linux-amd64.sha256)
+
+      - name: Load the extension image
+        run: |
+          set -euo pipefail
+          docker load -i dist/extension-image-linux-amd64.tar
+          docker tag pg-oidc-extension:test pg-oidc-extension:e2e
+
+      - name: Install kind
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/kind" \
+            "https://kind.sigs.k8s.io/dl/v${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/kind" version
+
+      - name: Run the CloudNativePG ImageVolume test
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          artifact=$(ls dist/pg_oidc_validator-v*-pg18-linux-amd64.tar.gz)
+          test/k8s/run.sh \
+            --artifact "$artifact" \
+            --oauth-client dist/oauth_conn_test \
+            --version "$VERSION" \
+            --cnpg-version "$CNPG_OPERATOR_VERSION" \
+            --extension-image pg-oidc-extension:e2e

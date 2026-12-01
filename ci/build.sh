@@ -54,7 +54,7 @@ rm -rf "$OUT_DIR/stage"
 mkdir -p "$OUT_DIR/stage/lib"
 
 echo "::group::build pg_oidc_validator ${VERSION} (pg${PG_MAJOR}, linux/${TARGET_ARCH})"
-rm -f pg_oidc_validator.so src/*.o src/*.bc src/*.so
+rm -f pg_oidc_validator.so oauth_conn_test src/*.o src/*.bc src/*.so
 
 make USE_PGXS=1 with_llvm=no \
     PG_CONFIG="$PG_CONFIG" \

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mint the tokens used by test/cnpg/run-in-container.sh and write a single env
+# Mint the tokens used by test/cnpg/run-extension-image.sh and write a single env
 # file. Run this on the host, next to a provider started by
 # test/integration/start-mock.sh.
 #

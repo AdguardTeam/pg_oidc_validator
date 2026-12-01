@@ -113,20 +113,30 @@ jobs:
       version: ${{ needs.preflight.outputs.version }}
       artifact_prefix: release
 
-  publish:
-    name: Publish GitHub Release
+  images:
+    name: Build extension images
     needs: [preflight, build, validate]
+    uses: ./.github/workflows/_build-extension-images.yml
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+      artifact_prefix: release
+
+  publish:
+    name: Publish release
+    needs: [preflight, build, validate, images]
     if: needs.preflight.outputs.publish_enabled == 'true' && needs.preflight.outputs.dry_run != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     # Configure this environment with required reviewers before the first tag.
     # The publish job waits for approval; a failed build or validation never
-    # reaches it.
+    # reaches it. This job publishes both the GitHub Release archives and the
+    # OCI extension images, so one approval covers the complete release.
     environment:
       name: release
       url: ${{ steps.create.outputs.url }}
     permissions:
       contents: write
+      packages: write
       id-token: write
       attestations: write
     steps:
@@ -142,6 +152,31 @@ jobs:
           merge-multiple: true
           path: dist
 
+      - name: Download the validated extension images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: extension-pg*-linux-*
+          merge-multiple: true
+          path: dist/extension
+
+      - name: Verify the extension image filesystems
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          distribution=$(ci/cnpg-image.sh standard-bookworm distribution)
+          for arch in amd64 arm64; do
+            tar -xzf "dist/extension/rootfs-linux-${arch}.tar.gz" -C dist/extension
+            artifact="dist/pg_oidc_validator-v${VERSION}-pg${PG_MAJOR}-linux-${arch}.tar.gz"
+            ci/verify-extension.sh \
+              --rootfs "dist/extension/rootfs-linux-${arch}" \
+              --version "$VERSION" \
+              --pg-major "$PG_MAJOR" \
+              --arch "$arch" \
+              --distribution "$distribution" \
+              --artifact "$artifact"
+          done
+
       - name: Generate SHA256SUMS
         run: |
           set -euo pipefail
@@ -151,10 +186,121 @@ jobs:
           grep -q "linux-arm64.tar.gz$" dist/SHA256SUMS
           (cd dist && sha256sum -c SHA256SUMS)
 
-      - name: Attest build provenance
+      - name: Attest archive provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*.tar.gz
+
+      - name: Log in to the GitHub Container registry
+        run: |
+          set -euo pipefail
+          echo "${{ github.token }}" |
+            docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Publish the multi-architecture extension image
+        id: image
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          IMAGE: ghcr.io/adguardteam/pg_oidc_validator
+        run: |
+          set -euo pipefail
+          distribution=$(ci/cnpg-image.sh standard-bookworm distribution)
+          value_of() { sed -n "s/^$2=//p" "$1" | head -1; }
+          cnpg_image=$(value_of dist/extension/metadata-linux-amd64.env CNPG_IMAGE)
+          amd64_binary_sha=$(value_of dist/extension/metadata-linux-amd64.env BINARY_SHA256)
+          amd64_artifact_sha=$(value_of dist/extension/metadata-linux-amd64.env ARTIFACT_SHA256)
+          arm64_binary_sha=$(value_of dist/extension/metadata-linux-arm64.env BINARY_SHA256)
+          arm64_artifact_sha=$(value_of dist/extension/metadata-linux-arm64.env ARTIFACT_SHA256)
+
+          created=$(date -u -d "@$(git show -s --format=%ct HEAD)" +%Y-%m-%dT%H:%M:%SZ)
+          docker buildx create --name release --driver docker-container --use
+          docker buildx inspect --bootstrap >/dev/null
+
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --build-arg VERSION="$VERSION" \
+            --build-arg PG_MAJOR="$PG_MAJOR" \
+            --build-arg DISTRIBUTION="$distribution" \
+            --build-arg SOURCE_URL="https://github.com/${GITHUB_REPOSITORY}" \
+            --build-arg REVISION="${{ github.sha }}" \
+            --build-arg CNPG_IMAGE="$cnpg_image" \
+            --build-arg CREATED="$created" \
+            --annotation "index:org.opencontainers.image.title=pg_oidc_validator" \
+            --annotation "index:org.opencontainers.image.version=${VERSION}" \
+            --annotation "index:org.opencontainers.image.revision=${{ github.sha }}" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --annotation "index:io.cloudnativepg.image.base.pgmajor=${PG_MAJOR}" \
+            --annotation "index:io.cloudnativepg.image.base.os=${distribution}" \
+            --annotation "index:io.adguard.pg-oidc-validator.binary.sha256.linux-amd64=${amd64_binary_sha}" \
+            --annotation "index:io.adguard.pg-oidc-validator.binary.sha256.linux-arm64=${arm64_binary_sha}" \
+            --annotation "index:io.adguard.pg-oidc-validator.artifact.sha256.linux-amd64=${amd64_artifact_sha}" \
+            --annotation "index:io.adguard.pg-oidc-validator.artifact.sha256.linux-arm64=${arm64_artifact_sha}" \
+            --push \
+            --metadata-file dist/image-metadata.json \
+            -t "${IMAGE}:${PG_MAJOR}-${distribution}-v${VERSION}" \
+            -t "${IMAGE}:${PG_MAJOR}-${distribution}" \
+            -f ci/extension.Dockerfile \
+            dist/extension
+
+          reference="${IMAGE}:${PG_MAJOR}-${distribution}-v${VERSION}"
+          index_digest=$(jq -r '."containerimage.digest"' dist/image-metadata.json)
+          if [ "${#index_digest}" -ne 71 ] || [ "${index_digest#sha256:}" = "$index_digest" ]; then
+              echo "unexpected image digest: ${index_digest}" >&2
+              exit 1
+          fi
+          echo "digest=${index_digest}" >>"$GITHUB_OUTPUT"
+          echo "reference=${reference}" >>"$GITHUB_OUTPUT"
+
+      - name: Record and verify the published digests
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          IMAGE: ghcr.io/adguardteam/pg_oidc_validator
+        run: |
+          set -euo pipefail
+          distribution=$(ci/cnpg-image.sh standard-bookworm distribution)
+          reference="${IMAGE}:${PG_MAJOR}-${distribution}-v${VERSION}"
+
+          docker buildx imagetools inspect --raw "$reference" >image-index.json
+          jq -e '
+            [.manifests[] | select(.platform.architecture != "unknown") | .platform.architecture]
+            | sort == ["amd64", "arm64"]
+            ' image-index.json >/dev/null
+
+          {
+            echo "# Extension image digests"
+            echo ""
+            echo "${reference} ${{ steps.image.outputs.digest }}"
+            jq -r '
+              .manifests[]
+              | select(.platform.architecture != "unknown")
+              | "  \(.platform.os)/\(.platform.architecture) \(.digest)"' image-index.json
+          } >dist/IMAGE-DIGESTS
+
+          for arch in amd64 arm64; do
+            digest=$(jq -r --arg arch "$arch" \
+              '.manifests[] | select(.platform.architecture == $arch) | .digest' image-index.json)
+            docker pull --platform "linux/${arch}" "${IMAGE}@${digest}" >/dev/null
+            container=$(docker create --platform "linux/${arch}" --entrypoint /nonexistent "${IMAGE}@${digest}")
+            tmp=$(mktemp -d)
+            docker cp "${container}:/lib/pg_oidc_validator.so" "${tmp}/pg_oidc_validator.so" >/dev/null
+            docker rm -f "$container" >/dev/null
+            published_sha=$(sha256sum "${tmp}/pg_oidc_validator.so" | cut -d' ' -f1)
+            rm -rf "$tmp"
+            expected_sha=$(tar -xOzf "dist/pg_oidc_validator-v${VERSION}-pg${PG_MAJOR}-linux-${arch}.tar.gz" \
+              lib/pg_oidc_validator.so | sha256sum | cut -d' ' -f1)
+            if [ "$published_sha" != "$expected_sha" ]; then
+              echo "published ${arch} module ${published_sha}, release archive ${expected_sha}" >&2
+              exit 1
+            fi
+            echo "verified linux/${arch} ${digest} ${published_sha}"
+            docker rmi -f "${IMAGE}@${digest}" >/dev/null 2>&1 || true
+          done
+
+      - name: Attest extension image provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/adguardteam/pg_oidc_validator
+          subject-digest: ${{ steps.image.outputs.digest }}
 
       - name: Generate release notes
         env:
@@ -162,7 +308,7 @@ jobs:
           TAG: ${{ needs.preflight.outputs.tag }}
         run: |
           set -euo pipefail
-          ci/release-notes.sh "$VERSION" "$TAG" dist/SHA256SUMS dist release-notes.md
+          ci/release-notes.sh "$VERSION" "$TAG" dist/SHA256SUMS dist release-notes.md dist/IMAGE-DIGESTS
 
       - name: Create the release
         id: create
@@ -177,6 +323,6 @@ jobs:
             --title "$TAG" \
             --notes-file release-notes.md \
             --latest \
-            dist/*.tar.gz dist/SHA256SUMS)
+            dist/*.tar.gz dist/SHA256SUMS dist/IMAGE-DIGESTS)
           echo "url=${url}" >> "$GITHUB_OUTPUT"
           echo "published ${url}"

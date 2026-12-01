@@ -7,8 +7,14 @@
 - Versioned release archives for PostgreSQL 18 on Linux `amd64` and
   `arm64`, with SHA-256 checksums, build metadata, and provenance
   attestations.
-- A tested CloudNativePG image example that installs a pinned release
-  archive without compiling the module in the image.
+- A minimal multi-architecture OCI extension image for the CloudNativePG
+  ImageVolume extension mechanism. It contains the validator, the runtime
+  libraries that the CloudNativePG PostgreSQL 18 image does not provide,
+  and release metadata. It has no shell, no PostgreSQL binaries, and no
+  entrypoint.
+- Container and Kubernetes tests for the extension image. The Kubernetes
+  test uses `spec.postgresql.extensions` and the unmodified official
+  PostgreSQL image.
 
 ### Changed
 
@@ -16,6 +22,9 @@
   release version of the archive.
 - Release builds link libcrypto explicitly and export only the
   PostgreSQL entry points.
+- CloudNativePG deployments use the OCI extension image instead of a
+  custom PostgreSQL image. The GitHub Release archives stay available for
+  other installations.
 
 ### Fixed
 

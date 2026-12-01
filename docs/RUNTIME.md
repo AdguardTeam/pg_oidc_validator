@@ -58,8 +58,14 @@ apt-get install -y --no-install-recommends ca-certificates libcurl4
 `libnghttp2-14`, `libldap-2.5-0`, `libssh2-1`, and `libzstd1`. These are
 normal system packages and are not bundled in the archive.
 
-The CloudNativePG runtime image does not contain `libcurl4`. The example
-image in `docker/cnpg` installs it.
+The CloudNativePG PostgreSQL image does not contain `libcurl4`. The OCI
+extension image ships `libcurl.so.4` and its missing transitive libraries in
+its `system` directory, so a CloudNativePG deployment needs no package
+installation. See [CNPG.md](CNPG.md) for the exact list and for the
+`ld_library_path` setting.
+
+The release archive does not bundle libraries. Install `libcurl4` on hosts
+that use the archive.
 
 ## C++ runtime
 
@@ -89,7 +95,8 @@ libc++abi. Release builds use the default GNU toolchain.
 | glibc | Dynamic | Static glibc in a plugin is unsupported and unsafe |
 
 The archive does not contain PostgreSQL, compilers, headers, test binaries,
-or system libraries.
+or system libraries. The OCI extension image contains the additional runtime
+libraries described in [CNPG.md](CNPG.md).
 
 ## Audit commands
 

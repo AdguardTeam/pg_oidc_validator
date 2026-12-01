@@ -6,7 +6,29 @@ This library should support most providers that implement OIDC and provide a val
 
 ## Getting started
 
-### Releases
+### CloudNativePG
+
+Use the OCI extension image with the CloudNativePG ImageVolume extension
+mechanism. The official CloudNativePG PostgreSQL image stays unchanged:
+
+```yaml
+spec:
+  postgresql:
+    extensions:
+      - name: oidc-validator
+        image:
+          reference: ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v1.1.0-adg.1
+        ld_library_path:
+          - system
+    parameters:
+      oauth_validator_libraries: pg_oidc_validator
+```
+
+See [docs/CNPG.md](docs/CNPG.md) for supported tags, the compatibility
+matrix, Kubernetes requirements, upgrade and rollback procedures, and the
+test procedure.
+
+### Release archives
 
 AdGuard publishes versioned archives on the
 [releases page](https://github.com/AdguardTeam/pg_oidc_validator/releases).
@@ -35,10 +57,6 @@ commit, the upstream base revision, the compiler, and the runtime packages.
 See [docs/reference/ARTIFACTS.md](docs/reference/ARTIFACTS.md) for the
 artifact format and [docs/RUNTIME.md](docs/RUNTIME.md) for the runtime
 dependencies.
-
-A tested CloudNativePG image example is in
-[docker/cnpg](docker/cnpg/README.md). It installs a pinned release archive
-when the image is built and needs no build tools in the final image.
 
 ### Building from Source
 
@@ -150,8 +168,11 @@ Unit tests for JWKS key selection and scope parsing run with
   update it, and how to contribute a fix upstream.
 - [Runtime dependencies](docs/RUNTIME.md): ELF audit, packages, and
   static linking decisions.
-- [CloudNativePG image](docker/cnpg/README.md): tested image, build, and
-  cluster configuration.
+- [CloudNativePG extension image](docs/CNPG.md): image tags, cluster
+  configuration, runtime libraries, Kubernetes requirements, upgrade and
+  rollback.
+- [CloudNativePG tests](test/cnpg/README.md): container test for the image
+  and [test/k8s](test/k8s/README.md) for the ImageVolume mechanism.
 
 ## Examples
 
