@@ -382,6 +382,9 @@ same interface that a PgBouncer implementation uses. It checks:
 - Scope validation on a rule that requires it.
 - TLS and plain TCP database connections.
 - Five sequential and ten concurrent connections with one JWKS request.
+- Expired cache entries: two lookups cause two fetches and do not block.
+- Single-issuer mode with OIDC discovery, `sub` as the identity, and scope
+  validation.
 - Key rotation without a restart.
 - Configuration reload and invalid configuration.
 

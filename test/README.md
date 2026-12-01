@@ -10,7 +10,7 @@ This directory has three test suites:
 
 The `unit` and `integration` suites cover the workload identity path. The
 `integration` script builds and installs the module, starts a local HTTPS OIDC
-provider that plays several clusters, and runs 28 checks. It needs PostgreSQL 18
+provider that plays several clusters, and runs 32 checks. It needs PostgreSQL 18
 server and client binaries, `python3`, `openssl`, and `curl`.
 
 # OAuth Device Flow Test

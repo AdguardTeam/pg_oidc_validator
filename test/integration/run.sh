@@ -269,6 +269,7 @@ CREATE ROLE dnsbackend_prod LOGIN;
 CREATE ROLE dnsbackend_us LOGIN;
 CREATE ROLE dnsbackend_dev LOGIN;
 CREATE ROLE scoped_user LOGIN;
+CREATE ROLE legacy_prod LOGIN;
 CREATE ROLE unmapped_role LOGIN;
 CREATE ROLE table_owner LOGIN;
 
@@ -292,6 +293,7 @@ workloads     prod-us:system:serviceaccount:prod:dnsbackend-service       dnsbac
 workloads     dev:system:serviceaccount:dev:dnsbackend-service            dnsbackend_dev
 workloads     dev:system:serviceaccount:dev:scoped-sa                    scoped_user
 workloads     dev-b:system:serviceaccount:dev:burst-sa                  dnsbackend_dev
+workloads     legacy-dev-workload                                       legacy_prod
 EOF
 
 cat >"${PGDATA}/pg_hba.conf" <<EOF
@@ -301,6 +303,7 @@ cat >"${PGDATA}/pg_hba.conf" <<EOF
 host       all       scoped_user       127.0.0.1/32  oauth   issuer=${ISSUER_DEV} scope="database" map=workloads
 host       all       dnsbackend_dev    127.0.0.1/32  oauth   issuer=${ISSUER_DEV} scope="" map=workloads
 host       all       unmapped_role     127.0.0.1/32  oauth   issuer=${ISSUER_DEV} scope="" map=workloads
+host       all       legacy_prod       127.0.0.1/32  oauth   issuer=${ISSUER_DEV} scope="database" map=workloads
 hostnossl  all       all               127.0.0.1/32  oauth   issuer=${ISSUER_EU} scope="" map=workloads
 hostssl    all       all               127.0.0.1/32  oauth   issuer=${ISSUER_EU} scope="" map=workloads
 local      all       all                             trust
@@ -360,6 +363,9 @@ token_no_scope=$(python3 "${SCRIPT_DIR}/jwt_tools.py" token --key "${KEY_DIR}/de
 token_burst=$(python3 "${SCRIPT_DIR}/jwt_tools.py" token --key "${KEY_DIR}/devb.pem" --kid devb-key \
   --iss "${ISSUER_DEVB}" --sub "system:serviceaccount:dev:burst-sa" --namespace dev \
   --service-account burst-sa)
+token_legacy=$(python3 "${SCRIPT_DIR}/jwt_tools.py" token --key "${KEY_DIR}/dev.pem" --kid dev-key \
+  --iss "${ISSUER_DEV}" --sub "legacy-dev-workload" --no-kubernetes-claims \
+  --extra '{"scope":"database"}')
 info "tokens issued"
 
 # ---------------------------------------------------------------------------
@@ -522,6 +528,31 @@ for _ in $(seq 20); do
 done
 end=$(python3 -c 'import time; print(time.monotonic())')
 awk -v s="${start}" -v e="${end}" 'BEGIN { printf "  INFO  average authenticated connection: %.1f ms\n", (e-s)*1000/20 }'
+
+# ---------------------------------------------------------------------------
+log "Single-issuer compatibility mode"
+# ---------------------------------------------------------------------------
+# An empty issuer list keeps the historical behavior: discovery from the
+# pg_hba.conf issuer, the "sub" claim as the identity, and scope validation.
+sed -i "s/^pg_oidc_validator\\.issuers = .*/pg_oidc_validator.issuers = ''/" "${PGDATA}/postgresql.conf"
+pg_ctl -D "${PGDATA}" reload >/dev/null
+sleep 0.5
+
+use_dev_issuer
+check_allowed "single-issuer mode still authenticates a token" legacy_prod "sslmode=disable" \
+  "${token_legacy}" "SELECT current_user, system_user" "legacy-dev-workload"
+use_prod_issuer
+
+# Restore the multi-issuer configuration for the remaining checks.
+python3 - "${PGDATA}/postgresql.conf" "${ISSUERS_JSON}" <<'PYEOF'
+import re, sys
+path, value = sys.argv[1], sys.argv[2]
+text = open(path).read()
+text = re.sub(r"^pg_oidc_validator\.issuers = .*$", "pg_oidc_validator.issuers = '" + value + "'", text, flags=re.M)
+open(path, "w").write(text)
+PYEOF
+pg_ctl -D "${PGDATA}" reload >/dev/null
+sleep 0.5
 
 # ---------------------------------------------------------------------------
 log "Configuration reload"
