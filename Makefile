@@ -4,9 +4,14 @@ PGFILEDESC = "pg_oidc_validator - OAuth token validation for PostgreSQL"
 OBJS = \
 	src/pg_oidc_validator.o \
 	src/http_client.o \
-	src/jwk.o
+	src/jwk.o \
+	src/jwk_verify.o \
+	src/jwks_store.o \
+	src/issuer_config.o \
+	src/url_scheme.o \
+	src/workload_auth.o
 
-PG_CPPFLAGS = -Ijwt-cpp/include -std=c++23
+PG_CPPFLAGS = -Ijwt-cpp/include -std=c++23 -DPICOJSON_USE_INT64
 
 USE_PGXS ?= 0
 
