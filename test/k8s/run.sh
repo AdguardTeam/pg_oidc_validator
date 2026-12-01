@@ -70,6 +70,11 @@ trap 'rm -rf "$work"' EXIT
 
 pass=0
 fail=0
+fail() {
+    echo "test failed: $*" >&2
+    exit 1
+}
+
 ok() {
     pass=$((pass + 1))
     echo "ok - $1"
@@ -156,6 +161,15 @@ encode() {
     fi
 }
 
+scratch=/dev/shm
+if ! in_pod sh -c 'printf "#!/bin/sh\nexit 0\n" > /dev/shm/.exec-probe &&
+    chmod 0755 /dev/shm/.exec-probe && /dev/shm/.exec-probe' >/dev/null 2>&1; then
+    scratch=/var/lib/postgresql/data
+    in_pod sh -c 'printf "#!/bin/sh\nexit 0\n" > /var/lib/postgresql/data/.exec-probe &&
+        chmod 0755 /var/lib/postgresql/data/.exec-probe && /var/lib/postgresql/data/.exec-probe' >/dev/null ||
+        fail "no executable writable directory in the pod"
+fi
+
 mounted=$(in_pod sh -c 'sha256sum /extensions/oidc-validator/lib/pg_oidc_validator.so' 2>&1 | cut -d' ' -f1)
 if [ "$mounted" = "$binary_sha" ]; then
     ok "the mounted module is byte-identical to the release archive"
@@ -196,7 +210,7 @@ else
 fi
 
 encode "$oauth_client" |
-    in_pod sh -c 'base64 -d > /dev/shm/oauth_conn_test && chmod 0755 /dev/shm/oauth_conn_test'
+    in_pod sh -c "base64 -d > ${scratch}/oauth_conn_test && chmod 0755 ${scratch}/oauth_conn_test"
 
 mint() {
     kubectl exec -n "$namespace" deploy/mock-oidc -- \
@@ -206,7 +220,7 @@ mint() {
 
 connect() {
     local user=$1 sslmode=$2 token=$3
-    in_pod /dev/shm/oauth_conn_test \
+    in_pod "${scratch}/oauth_conn_test" \
         "host=127.0.0.1 port=5432 dbname=app user=${user} oauth_issuer=${issuer} oauth_client_id=pgtest sslmode=${sslmode} connect_timeout=10" \
         'select current_user' "$token" 2>&1
 }

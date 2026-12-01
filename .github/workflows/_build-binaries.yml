@@ -15,6 +15,9 @@ on:
       artifact_prefix:
         type: string
         default: build
+      ref:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -36,6 +39,8 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Load pinned build environment
         run: sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' ci/build.env >> "$GITHUB_ENV"
@@ -61,9 +66,10 @@ jobs:
       - name: Build and package
         env:
           TARGET_ARCH: ${{ matrix.arch }}
-          SOURCE_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
+          SOURCE_COMMIT=$(git rev-parse HEAD)
+          export SOURCE_COMMIT
           mkdir -p dist
           source_date_epoch=$(git show -s --format=%ct HEAD)
           export SOURCE_DATE_EPOCH="$source_date_epoch"
@@ -111,4 +117,4 @@ jobs:
             dist/metadata.env
             dist/oauth_conn_test
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30

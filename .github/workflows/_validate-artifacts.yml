@@ -11,6 +11,9 @@ on:
       artifact_prefix:
         type: string
         default: build
+      ref:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -34,6 +37,8 @@ jobs:
       PG_MAJOR: ${{ matrix.pg }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - name: Install PostgreSQL and test dependencies
         run: ci/install-test-deps.sh
       - name: Download packaged artifact

@@ -78,6 +78,8 @@ ci/package-extension.sh \
 docker buildx build --load --platform "linux/$arch" \
   --build-arg VERSION="$version" \
   --build-arg TARGETARCH="$arch" \
+  --build-arg REVISION="$(git rev-parse HEAD)" \
+  --build-arg CNPG_IMAGE="$(ci/cnpg-image.sh standard-bookworm image)" \
   -f ci/extension.Dockerfile \
   -t pg-oidc-extension:test dist/extension
 

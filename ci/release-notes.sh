@@ -71,10 +71,17 @@ fi
     echo "ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v${version}"
     echo "\`\`\`"
     echo
-    echo "The image contains only the validator, the runtime libraries that the"
-    echo "CloudNativePG PostgreSQL 18 image does not provide, and release metadata."
-    echo "Mount it with \`spec.postgresql.extensions\` and set"
-    echo "\`ld_library_path: [system]\`. See \`docs/CNPG.md\`."
+    echo "The image contains the validator and release metadata."
+    if [ -d "${assets}/extension/rootfs-linux-amd64/system" ]; then
+        echo "The CloudNativePG PostgreSQL 18 image does not provide some of the"
+        echo "runtime libraries, so the image ships them in \`system/\`."
+        echo "Mount it with \`spec.postgresql.extensions\` and set"
+        echo "\`ld_library_path: [system]\`. See \`docs/CNPG.md\`."
+    else
+        echo "The image needs no additional runtime library. Mount it with"
+        echo "\`spec.postgresql.extensions\` and omit \`ld_library_path\`."
+        echo "See \`docs/CNPG.md\`."
+    fi
     echo
     if [ -n "$image_digests" ] && [ -f "$image_digests" ]; then
         echo "Image digests:"

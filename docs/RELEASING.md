@@ -105,8 +105,12 @@ To build and validate a tag without publishing:
 
 ```sh
 gh workflow run release.yml --repo AdguardTeam/pg_oidc_validator \
-  -f tag=v1.1.0-adg.1 -f dry_run=true
+  --ref v1.1.0-adg.1 -f tag=v1.1.0-adg.1 -f dry_run=true
 ```
+
+`--ref` must name the tag. The preflight job rejects a manual run whose ref
+commit is not the tag commit, so a dry run cannot build another commit under
+a release tag.
 
 The dry run uses the same build and validation jobs. The publish job is
 skipped.

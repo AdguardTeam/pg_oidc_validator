@@ -78,6 +78,11 @@ jobs:
             echo "tag ${tag} points to ${tag_commit}, checked out ${head_commit}" >&2
             exit 1
           fi
+          if [ -n "$REQUESTED_TAG" ] && [ "${GITHUB_SHA}" != "$tag_commit" ]; then
+            echo "workflow_dispatch runs on ${GITHUB_SHA}, the tag points to ${tag_commit}" >&2
+            echo "run the workflow with --ref ${tag}" >&2
+            exit 1
+          fi
 
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release ${tag} already exists; versioned releases are never overwritten" >&2
@@ -104,6 +109,7 @@ jobs:
     with:
       version: ${{ needs.preflight.outputs.version }}
       artifact_prefix: release
+      ref: ${{ needs.preflight.outputs.tag }}
 
   validate:
     name: Validate release binaries
@@ -112,6 +118,7 @@ jobs:
     with:
       version: ${{ needs.preflight.outputs.version }}
       artifact_prefix: release
+      ref: ${{ needs.preflight.outputs.tag }}
 
   images:
     name: Build extension images
@@ -120,6 +127,7 @@ jobs:
     with:
       version: ${{ needs.preflight.outputs.version }}
       artifact_prefix: release
+      ref: ${{ needs.preflight.outputs.tag }}
 
   publish:
     name: Publish release
@@ -134,6 +142,9 @@ jobs:
     environment:
       name: release
       url: ${{ steps.create.outputs.url }}
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     permissions:
       contents: write
       packages: write
@@ -157,7 +168,7 @@ jobs:
         with:
           pattern: extension-pg*-linux-*
           merge-multiple: true
-          path: dist/extension
+          path: dist
 
       - name: Verify the extension image filesystems
         env:
@@ -166,7 +177,7 @@ jobs:
           set -euo pipefail
           distribution=$(ci/cnpg-image.sh standard-bookworm distribution)
           for arch in amd64 arm64; do
-            tar -xzf "dist/extension/rootfs-linux-${arch}.tar.gz" -C dist/extension
+            tar -xzf "dist/rootfs-linux-${arch}.tar.gz" -C dist/extension
             artifact="dist/pg_oidc_validator-v${VERSION}-pg${PG_MAJOR}-linux-${arch}.tar.gz"
             ci/verify-extension.sh \
               --rootfs "dist/extension/rootfs-linux-${arch}" \
@@ -180,7 +191,7 @@ jobs:
       - name: Generate SHA256SUMS
         run: |
           set -euo pipefail
-          cat dist/*.sha256 | sort -k2 > dist/SHA256SUMS
+          cat dist/pg_oidc_validator-*.tar.gz.sha256 | sort -k2 > dist/SHA256SUMS
           test "$(wc -l < dist/SHA256SUMS)" -ge 2
           grep -q "linux-amd64.tar.gz$" dist/SHA256SUMS
           grep -q "linux-arm64.tar.gz$" dist/SHA256SUMS
@@ -189,7 +200,7 @@ jobs:
       - name: Attest archive provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/*.tar.gz
+          subject-path: dist/pg_oidc_validator-*.tar.gz
 
       - name: Log in to the GitHub Container registry
         run: |
@@ -329,6 +340,6 @@ jobs:
             --title "$TAG" \
             --notes-file release-notes.md \
             --latest \
-            dist/*.tar.gz dist/SHA256SUMS dist/IMAGE-DIGESTS)
+            dist/pg_oidc_validator-*.tar.gz dist/SHA256SUMS dist/IMAGE-DIGESTS)
           echo "url=${url}" >> "$GITHUB_OUTPUT"
           echo "published ${url}"

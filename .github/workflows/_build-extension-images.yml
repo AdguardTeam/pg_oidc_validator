@@ -13,6 +13,9 @@ on:
       artifact_prefix:
         type: string
         default: build
+      ref:
+        type: string
+        default: ""
       run_kubernetes:
         type: boolean
         default: true
@@ -38,6 +41,8 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Load pinned build environment
         run: sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' ci/build.env >> "$GITHUB_ENV"
@@ -83,7 +88,7 @@ jobs:
             --cnpg-image "$cnpg_image" \
             --distribution "$distribution" \
             --builder-image "pg-oidc-builder:pg${PG_MAJOR}" \
-            --source-commit "${{ github.sha }}" \
+            --source-commit "$(git rev-parse HEAD)" \
             --out dist/extension
 
       - name: Verify the extension image filesystem
@@ -120,12 +125,19 @@ jobs:
             --build-arg PG_MAJOR="$PG_MAJOR" \
             --build-arg DISTRIBUTION="$distribution" \
             --build-arg SOURCE_URL="https://github.com/${GITHUB_REPOSITORY}" \
-            --build-arg REVISION="${{ github.sha }}" \
+            --build-arg REVISION="$(git rev-parse HEAD)" \
             --build-arg CNPG_IMAGE="$cnpg_image" \
             --build-arg CREATED="$created" \
             -f ci/extension.Dockerfile \
             -t pg-oidc-extension:test \
             dist/extension
+
+      - name: Install mock provider dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3 python3-cryptography python3-jwt
 
       - name: Start the mock OIDC provider
         run: |
@@ -185,7 +197,7 @@ jobs:
             dist/extension/system-libraries-linux-${{ matrix.arch }}.json
             dist/oauth_conn_test
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
   kubernetes:
     name: Kubernetes ImageVolume linux/amd64
@@ -195,6 +207,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Load the pinned Kubernetes test environment
         run: sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' ci/cnpg-test.env >> "$GITHUB_ENV"
