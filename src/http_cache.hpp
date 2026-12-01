@@ -6,26 +6,42 @@ extern "C" {
 #include "utils/elog.h"
 }
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstring>
 #include <ctime>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "dshash_wrapper.hpp"
 #include "pg_utils.hpp"
 
 namespace pg {
 
+// A single shared-memory cache entry. Entries are keyed by a short logical name
+// (a URL for the single-issuer path, "jwks:<issuer>" for the multi-issuer path)
+// and carry the URL they were fetched from, so that a configuration change
+// cannot silently reuse an unrelated payload.
 struct http_cache_entry {
-  static constexpr size_t url_size = 512;
-  static constexpr size_t json_response_size = 8192;
+  static constexpr size_t key_size_field = 1024;
+  // Covers the longest configured JWKS URL.
+  static constexpr size_t source_size = 1152;
+  // Covers the largest response that http_options::max_response_bytes accepts.
+  static constexpr size_t payload_size = std::size_t{64} * 1024;
 
-  std::array<char, url_size> url;
-  std::array<char, json_response_size> json_response;
-  time_t expiration;
+  std::array<char, key_size_field> key;
+  std::array<char, source_size> source;
+  std::array<char, payload_size> payload;
 
-  [[nodiscard]] bool is_expired() const { return time(nullptr) >= expiration; }
+  // Fresh entries may be served without any network access. Stale entries stay
+  // usable until usable_until, but only when a refresh attempt fails.
+  time_t fresh_until;
+  time_t usable_until;
+  // When the request that produced this payload started. A later request must
+  // not be overwritten by a response from a request that started earlier.
+  time_t request_started_at;
 
   static constexpr auto compare = dshash_strcmp;
   static constexpr auto hash = dshash_strhash;
@@ -35,17 +51,21 @@ struct http_cache_entry {
   static const size_t entry_size;
 };
 
-// TODO: should we use a nested data class in http_cache_entry so these can be inline constexpr?
-// or require to split it into key and data classes and have a template helper?
-inline const size_t http_cache_entry::key_size = offsetof(http_cache_entry, json_response);
+inline const size_t http_cache_entry::key_size = offsetof(http_cache_entry, source);
 inline const size_t http_cache_entry::entry_size = sizeof(http_cache_entry);
+
+struct cached_payload {
+  std::string payload;
+  bool fresh;
+};
 
 class http_cache {
  private:
-  static constexpr size_t max_url_len = http_cache_entry::url_size - 1;
-  static constexpr size_t max_json_len = http_cache_entry::json_response_size - 1;
-  static constexpr const char* shmem_name = "HttpCache";
-  static constexpr const char* tranche_name = "HttpCache";
+  static constexpr size_t max_key_len = http_cache_entry::key_size_field - 1;
+  static constexpr size_t max_source_len = http_cache_entry::source_size - 1;
+  static constexpr size_t max_payload_len = http_cache_entry::payload_size - 1;
+  static constexpr const char* shmem_name = "HttpCacheV2";
+  static constexpr const char* tranche_name = "HttpCacheV2";
 
   std::optional<dshash<http_cache_entry>> cache_;
 
@@ -54,6 +74,12 @@ class http_cache {
   static http_cache& instance() {
     static http_cache inst;
     return inst;
+  }
+
+  template <size_t N>
+  static void copy_string(std::array<char, N>& destination, const std::string& value) {
+    std::strncpy(destination.data(), value.c_str(), N - 1);
+    destination[N - 1] = '\0';
   }
 
  public:
@@ -67,71 +93,162 @@ class http_cache {
     cache_ = dshash<http_cache_entry>::attach_shared(shmem_name, tranche_name);
   }
 
+  void detach() { cache_.reset(); }
+
+  // Single-issuer helpers: the key is the URL itself, and only fresh entries are
+  // returned (this preserves the behavior of earlier releases).
   std::optional<std::string> get(const std::string& url) {
-    return pg_try([&]() -> std::optional<std::string> {
+    const auto entry = lookup(url, url);
+
+    if (!entry.has_value() || !entry->fresh) {
+      return std::nullopt;
+    }
+
+    return entry->payload;
+  }
+
+  bool put(const std::string& url, const std::string& payload, int max_age_seconds) {
+    return store(url, url, payload, max_age_seconds, 0);
+  }
+
+  // Multi-issuer helpers.
+  std::optional<cached_payload> lookup(const std::string& key, const std::string& source) {
+    return pg_try([&]() -> std::optional<cached_payload> {
       if (!cache_.has_value()) {
         return std::nullopt;
       }
 
-      if (url.length() > max_url_len) {
-        elog(WARNING, "URL too long for cache: %zu > %zu", url.length(), max_url_len);
+      if (key.length() > max_key_len) {
+        elog(COMMERROR, "Cache key too long: %zu > %zu", key.length(), max_key_len);
         return std::nullopt;
       }
 
+      const time_t now = time(nullptr);
+
       {
-        auto entry_ref = cache_->find(url.c_str(), false);
+        auto entry_ref = cache_->find(key.c_str(), false);
 
         if (!entry_ref.has_value()) {
           return std::nullopt;
         }
 
-        if (!entry_ref->get()->is_expired()) {
-          return std::string(entry_ref->get()->json_response.data());
+        if (now < entry_ref->get()->usable_until) {
+          // A payload fetched from a different URL must never be reused.
+          if (std::string_view(entry_ref->get()->source.data()) != source) {
+            return std::nullopt;
+          }
+
+          return cached_payload{.payload = std::string(entry_ref->get()->payload.data()),
+                                .fresh = now < entry_ref->get()->fresh_until};
         }
       }
 
-      // Do not delete the expired entry here. A delete after the lookup lock
-      // is released can remove a fresh response that a concurrent put() has
-      // just published. put() overwrites the expired entry on the next fetch.
+      // Delete the expired entry with an exclusive lock on it. dshash_delete_key
+      // must not be called while a lock on that partition is held.
+      auto expired = cache_->find(key.c_str(), true);
+
+      if (expired.has_value() && now >= expired->get()->usable_until) {
+        cache_->erase_locked(*expired);
+      }
+
       return std::nullopt;
     });
   }
 
-  bool put(const std::string& url, const std::string& json_response, int max_age_seconds) {
+  // Returns false when the payload was not stored: it is too large, it is empty,
+  // or a response from a later request is already cached.
+  bool store(const std::string& key, const std::string& source, const std::string& payload, int fresh_seconds,
+             int stale_seconds, time_t request_started_at = 0) {
     return pg_try([&]() -> bool {
       if (!cache_.has_value()) {
         return false;
       }
 
-      if (url.length() > max_url_len) {
-        elog(WARNING, "URL too long for cache: %zu > %zu", url.length(), max_url_len);
+      if (key.length() > max_key_len || source.length() > max_source_len) {
+        elog(COMMERROR, "Cache key or source URL too long");
         return false;
       }
 
-      if (json_response.length() > max_json_len) {
-        elog(WARNING, "JSON response too large for cache: %zu > %zu", json_response.length(), max_json_len);
+      if (payload.length() > max_payload_len) {
+        elog(COMMERROR, "HTTP response too large for cache: %zu > %zu", payload.length(), max_payload_len);
         return false;
       }
 
-      if (max_age_seconds <= 0) {
+      if (payload.empty()) {
         return false;
       }
 
-      auto [entry_ref, was_inserted] = cache_->find_or_insert(url.c_str());
+      const time_t now = time(nullptr);
+      const time_t started = request_started_at == 0 ? now : request_started_at;
+      const time_t fresh_until = now + std::max(fresh_seconds, 0);
+      const time_t usable_until = fresh_until + std::max(stale_seconds, 0);
 
-      std::strncpy(entry_ref->url.data(), url.c_str(), max_url_len);
-      entry_ref->url[max_url_len] = '\0';
+      auto [entry_ref, inserted] = cache_->find_or_insert(key.c_str());
 
-      std::strncpy(entry_ref->json_response.data(), json_response.c_str(), max_json_len);
-      entry_ref->json_response[max_json_len] = '\0';
+      // Two fetches can overlap when the refresh slot expires before a slow
+      // request finishes. The response of the request that started later must
+      // win, so that an older key set cannot replace a newer one. A new entry
+      // has uninitialized storage, so only an existing entry can be compared.
+      if (!inserted && std::string_view(entry_ref->source.data()) == source &&
+          entry_ref->request_started_at > started) {
+        elog(DEBUG1, "Ignoring a response that started before the cached one: %s", key.c_str());
+        return false;
+      }
 
-      entry_ref->expiration = time(nullptr) + max_age_seconds;
+      copy_string(entry_ref->key, key);
+      copy_string(entry_ref->source, source);
+      copy_string(entry_ref->payload, payload);
+      entry_ref->fresh_until = fresh_until;
+      entry_ref->usable_until = usable_until;
+      entry_ref->request_started_at = started;
 
       return true;
     });
   }
 
-  void detach() { cache_.reset(); }
+  void invalidate(const std::string& key) {
+    pg_try([&]() {
+      if (!cache_.has_value() || key.length() > max_key_len) {
+        return;
+      }
+
+      cache_->erase(key.c_str());
+    });
+  }
+
+  bool try_acquire_refresh_slot(const std::string& key, int interval_seconds) {
+    return pg_try([&]() -> bool {
+      if (!cache_.has_value() || key.length() > max_key_len) {
+        return false;
+      }
+
+      const time_t now = time(nullptr);
+
+      {
+        auto entry_ref = cache_->find(key.c_str(), true);
+
+        if (entry_ref.has_value()) {
+          if (now < entry_ref->get()->usable_until) {
+            return false;
+          }
+
+          entry_ref->get()->usable_until = now + std::max(interval_seconds, 1);
+          return true;
+        }
+      }
+
+      auto [entry_ref, inserted] = cache_->find_or_insert(key.c_str());
+
+      if (!inserted) {
+        return false;
+      }
+
+      copy_string(entry_ref->key, key);
+      entry_ref->fresh_until = now;
+      entry_ref->usable_until = now + std::max(interval_seconds, 1);
+      return true;
+    });
+  }
 };
 
 }  // namespace pg

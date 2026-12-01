@@ -3,6 +3,9 @@
 OAuth validator library for PostgreSQL 18
 
 This library should support most providers that implement OIDC and provide a valid JWT as an access token.
+It also accepts Kubernetes projected ServiceAccount tokens from several
+independent clusters, with a trust configuration that is separate for each
+cluster.
 
 ## Getting started
 
@@ -98,6 +101,36 @@ It is mainly intended for testing, but can be also used in environment where the
 
 Setting this variable doesn't change the issuer used during JWT validation.
 
+## Kubernetes workload identity
+
+The module can authenticate workloads that run in several Kubernetes clusters
+against one PostgreSQL instance. Each cluster is an explicitly trusted issuer
+with its own JWKS endpoint and audience list. The authenticated identity is the
+local issuer name, a colon, and the token subject, for example
+`prod-eu:system:serviceaccount:prod:dnsbackend-service`.
+
+Minimal `postgresql.conf` entry:
+
+```conf
+oauth_validator_libraries = 'pg_oidc_validator'
+pg_oidc_validator.issuers = '[{"name":"prod-eu","profile":"workloads","issuer":"https://oidc.prod-eu.example.internal","jwks_uri":"https://oidc.prod-eu.example.internal/openid/v1/jwks","audiences":["agrd-postgres"],"kubernetes":true}]'
+```
+
+Minimal `pg_hba.conf` entry:
+
+```conf
+hostnossl all all 10.0.0.0/8 oauth issuer=https://oidc.prod-eu.example.internal scope="" map=workloads
+```
+
+Minimal `pg_ident.conf` entry:
+
+```conf
+workloads   prod-eu:system:serviceaccount:prod:dnsbackend-service  dnsbackend_prod
+```
+
+The empty `scope` is correct for Kubernetes tokens, which have no OAuth scope
+claim. Audience validation is always enabled for configured issuers.
+
 ## Usage
 
 Use a connection string with OAuth to connect to the server.
@@ -143,19 +176,36 @@ Dex doesn't support OAuth scopes, it doesn't include the parameter in the tokens
 While the use of scopes is strongly recommended for OAuth, and the parameter is required in pg_hba, it can be the empty string.
 Specifying `scope=""` disables scope validation.
 
+## Documentation
+
+- [Configuration reference](docs/reference/configuration.md): every setting,
+  `pg_hba.conf` and `pg_ident.conf` option, identity format, and log message.
+- [Set up Kubernetes workload identity](docs/guides/kubernetes-workload-identity.md):
+  the end-to-end procedure, including CloudNativePG.
+- [About workload identity authentication](docs/explanation/workload-identity.md):
+  trust model, validation rules, cache architecture, and security analysis.
+- [CloudNativePG example](examples/cloudnativepg/README.md): example
+  `Cluster` manifest that mounts the extension image.
+- [Real Kubernetes token test](test/integration/k8s/README.md): procedure with
+  real projected ServiceAccount tokens.
+
 ## Testing
 
-The repository has two test suites:
+The repository has these test suites:
 
-- [test/integration](test/integration/README.md) runs against a real
-  PostgreSQL 18 server and a local mock OIDC provider. It covers JWT
-  validation, multiple issuers, identity mapping, JWKS caching and
-  rotation, and TLS and non-TLS connections. It needs no browser.
+- `test/integration/run.sh` covers multi-issuer workload identity
+  authentication against a real PostgreSQL 18 server and a local OIDC
+  provider. It needs PostgreSQL 18 server and client binaries.
+- `test/integration/artifact.sh` validates a packaged release archive. It
+  covers JWT validation, multiple issuers, identity mapping, JWKS caching
+  and rotation, and TLS and non-TLS connections. It needs no browser.
+- `test/unit` builds two unit binaries; run both with
+  `make -C test/unit check` or `make USE_PGXS=1 unit-tests`.
 - [test/README.md](test/README.md) describes the upstream Keycloak
   device-flow suite, which uses a browser.
-
-Unit tests for JWKS key selection and scope parsing run with
-`make USE_PGXS=1 unit-tests`.
+- [test/cnpg](test/cnpg/README.md) tests the OCI extension image inside the
+  CloudNativePG PostgreSQL image, and [test/k8s](test/k8s/README.md) tests
+  the ImageVolume mechanism with CloudNativePG.
 
 ## Documentation
 
@@ -173,6 +223,14 @@ Unit tests for JWKS key selection and scope parsing run with
   rollback.
 - [CloudNativePG tests](test/cnpg/README.md): container test for the image
   and [test/k8s](test/k8s/README.md) for the ImageVolume mechanism.
+- [Workload identity explanation](docs/explanation/workload-identity.md) and
+  [Kubernetes guide](docs/guides/kubernetes-workload-identity.md): the
+  multi-issuer trust model, validation rules, cache architecture, and
+  security analysis.
+- [CloudNativePG example](examples/cloudnativepg/README.md): example
+  `Cluster` manifest that mounts the extension image.
+- [Real Kubernetes token test](test/integration/k8s/README.md): procedure with
+  real projected ServiceAccount tokens.
 
 ## Examples
 

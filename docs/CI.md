@@ -43,8 +43,8 @@ includes the major.
 
 For each PostgreSQL major and architecture, `_validate-artifacts.yml` runs
 the native integration suite. The packaged archive is installed into a
-PostgreSQL 18 server on the runner, and `test/integration/run.sh` runs
-against that server.
+PostgreSQL 18 server on the runner, and `test/integration/artifact.sh`
+runs against that server.
 
 `_build-extension-images.yml` then builds the CloudNativePG extension image
 from the same archive and runs two suites:

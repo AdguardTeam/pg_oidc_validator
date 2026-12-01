@@ -1,6 +1,9 @@
 *.bc
 *.o
 *.so
+*.d
+
+# RPM packaging artifacts
 /packaging/rpm/output/
 /packaging/rpm/pg_oidc_validator-test.rpm
 /test/pgdata/
@@ -14,4 +17,9 @@
 /ci-artifacts/
 oauth_conn_test
 /test/unit/jwk_test
+/test/unit/pg_oidc_validator_unit_tests
 .work/
+
+# Core dumps
+core
+core.*

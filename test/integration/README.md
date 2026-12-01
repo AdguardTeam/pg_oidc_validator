@@ -1,7 +1,15 @@
 # Integration tests
 
-`run.sh` tests the module against a real PostgreSQL 18 server and a local
-mock OIDC provider. It needs no browser and no Keycloak.
+This directory contains two independent suites:
+
+- `run.sh` covers multi-issuer workload identity authentication. It is the
+  suite that `docs/explanation/workload-identity.md` describes.
+- `artifact.sh` tests a packaged release archive: JWT validation, multiple
+  issuers, identity mapping, JWKS caching and rotation, and TLS and non-TLS
+  connections. It needs no browser and no Keycloak.
+
+The two suites use different helper files and ports, so they can run one
+after the other on the same machine.
 
 ## Requirements
 
@@ -13,13 +21,13 @@ On Debian or Ubuntu, `ci/install-test-deps.sh` installs these packages.
 
 ## Run
 
-Build and install the module, then run the suite:
+Build and install the module, then run the artifact suite:
 
 ```sh
 make USE_PGXS=1 with_llvm=no -j
 sudo make USE_PGXS=1 with_llvm=no install
 make USE_PGXS=1 with_llvm=no oauth_conn_test
-test/integration/run.sh
+test/integration/artifact.sh
 ```
 
 The runner must be able to add a temporary CA to the system trust store
