@@ -277,19 +277,25 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=9443)
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--public-host", default=None)
-    parser.add_argument("--cert", required=True)
-    parser.add_argument("--key", required=True)
+    parser.add_argument("--cert")
+    parser.add_argument("--key")
+    parser.add_argument("--http", action="store_true", help="serve plain HTTP for in-cluster tests")
     parser.add_argument("--max-age", type=int, default=60)
     args = parser.parse_args()
 
-    base = f"https://{args.public_host or args.bind}:{args.port}"
+    if not args.http and (not args.cert or not args.key):
+        parser.error("--cert and --key are required unless --http is set")
+
+    scheme = "http" if args.http else "https"
+    base = f"{scheme}://{args.public_host or args.bind}:{args.port}"
     Handler.provider = Provider(base, args.max_age)
 
     server = ThreadingHTTPServer((args.bind, args.port), Handler)
     server.daemon_threads = True
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(args.cert, args.key)
-    server.socket = context.wrap_socket(server.socket, server_side=True)
+    if not args.http:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(args.cert, args.key)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
 
     print(f"mock OIDC provider listening on {base}", flush=True)
     try:

@@ -14,6 +14,11 @@ environment.
   publish.
 - The repository allows GitHub Actions to create releases with the
   `GITHUB_TOKEN`. No personal access token is required.
+- The publish job has `packages: write`, so the `GITHUB_TOKEN` can push to
+  `ghcr.io/adguardteam/pg_oidc_validator`. No personal access token is
+  required.
+- Set the container package visibility after the first release if consumers
+  must pull it without authentication.
 - The source tree is on the commit that will be tagged, and the working tree
   is clean.
 
@@ -46,10 +51,15 @@ The tag push starts `.github/workflows/release.yml`. The workflow:
    `arm64`;
 3. verifies each archive;
 4. runs the integration suite against each packaged archive;
-5. builds a CloudNativePG image from each archive and runs the
-   authentication tests inside the pinned image;
-6. waits for approval of the `release` environment;
-7. generates `SHA256SUMS`, creates build provenance attestations, renders
+5. builds the CloudNativePG extension image for each archive and runs the
+   authentication tests against a read-only mount of the image;
+6. runs the Kubernetes ImageVolume test with CloudNativePG;
+7. waits for approval of the `release` environment;
+8. builds and pushes the multi-architecture extension image to
+   `ghcr.io/adguardteam/pg_oidc_validator`, records the image digests in the
+   `IMAGE-DIGESTS` asset, and verifies that the published module is
+   byte-identical to the release archive;
+9. generates `SHA256SUMS`, creates build provenance attestations, renders
    release notes, and creates the GitHub Release with all assets.
 
 A failed build or test stops the pipeline. The publish job does not start.
@@ -74,8 +84,20 @@ gh attestation verify \
   --repo AdguardTeam/pg_oidc_validator
 ```
 
-Then build the CloudNativePG example image from the release and run the
-checks in [docker/cnpg/README.md](../docker/cnpg/README.md).
+Then check the extension image and its digests:
+
+```sh
+version=1.1.0-adg.1
+gh release download "v${version}" --repo AdguardTeam/pg_oidc_validator \
+  --pattern IMAGE-DIGESTS
+cat IMAGE-DIGESTS
+docker buildx imagetools inspect \
+  "ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v${version}"
+```
+
+The image must contain two manifests, `linux/amd64` and `linux/arm64`. Run
+the checks in [test/k8s/README.md](../test/k8s/README.md) against the
+published image before you announce the release.
 
 ## Dry run
 
@@ -83,8 +105,12 @@ To build and validate a tag without publishing:
 
 ```sh
 gh workflow run release.yml --repo AdguardTeam/pg_oidc_validator \
-  -f tag=v1.1.0-adg.1 -f dry_run=true
+  --ref v1.1.0-adg.1 -f tag=v1.1.0-adg.1 -f dry_run=true
 ```
+
+`--ref` must name the tag. The preflight job rejects a manual run whose ref
+commit is not the tag commit, so a dry run cannot build another commit under
+a release tag.
 
 The dry run uses the same build and validation jobs. The publish job is
 skipped.
@@ -111,6 +137,9 @@ is immutable.
 - If the workflow failed before creating the release, fix the cause and use
   a new downstream revision. You may delete an unpublished tag only if no
   release exists and no asset was ever published.
+- If the workflow pushed an image but failed before it created the release,
+  do not overwrite the image tag. Use a new downstream revision. A failed
+  image push cannot be rolled back; the tag stays immutable.
 - If the release exists with incomplete assets, do not overwrite it. Create
   a new downstream revision and publish that.
 - If the publish job failed after approval but before `gh release create`,
@@ -126,7 +155,8 @@ is immutable.
 3. Add a CloudNativePG image for the major to the validation matrix.
 4. Add release archives for the major to the same release only if the
    changelog records the new support.
-5. Update [reference/ARTIFACTS.md](reference/ARTIFACTS.md).
+5. Update the image tags and the compatibility matrix in [CNPG.md](CNPG.md).
+6. Update [reference/ARTIFACTS.md](reference/ARTIFACTS.md).
 
 ## When ABI compatibility must be revalidated
 

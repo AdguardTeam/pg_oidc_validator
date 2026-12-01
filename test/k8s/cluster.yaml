@@ -1,0 +1,41 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg-oidc
+spec:
+  instances: 1
+  imageName: __CNPG_IMAGE__
+  storage:
+    size: 1Gi
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
+      postInitApplicationSQL:
+        - CREATE ROLE alice LOGIN
+        - CREATE ROLE bob LOGIN
+        - CREATE ROLE carol LOGIN
+        - CREATE ROLE mallory LOGIN
+  postgresql:
+    extensions:
+      - name: oidc-validator
+        image:
+          reference: __EXTENSION_IMAGE__
+          pullPolicy: IfNotPresent
+        ld_library_path:
+          - system
+    parameters:
+      oauth_validator_libraries: pg_oidc_validator
+      pg_oidc_validator.authn_field: email
+      pg_oidc_validator.discovery_url_override: __DISCOVERY_URL__
+    pg_hba:
+      - hostssl all alice 127.0.0.1/32 oauth scope="pgscope",issuer=__ISSUER__,map=map_a
+      - host all alice 127.0.0.1/32 oauth scope="pgscope",issuer=__ISSUER__,map=map_a
+      - hostssl all carol 127.0.0.1/32 oauth scope="pgscope",issuer=__ISSUER__,map=map_a
+      - host all bob 127.0.0.1/32 oauth scope="pgscope",issuer=__ISSUER__,map=map_a
+      - hostssl all mallory 127.0.0.1/32 oauth scope="pgscope",issuer=__ISSUER__,map=map_a
+    pg_ident:
+      - map_a alice@example.com alice
+      - map_a carol@example.com carol
+      - map_a bob@example.com bob
+      - map_a mallory@example.com mallory

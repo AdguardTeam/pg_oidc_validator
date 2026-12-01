@@ -41,17 +41,24 @@ includes the major.
 
 ## Validation matrix
 
-For each PostgreSQL major and architecture, `_validate-artifacts.yml` runs:
+For each PostgreSQL major and architecture, `_validate-artifacts.yml` runs
+the native integration suite. The packaged archive is installed into a
+PostgreSQL 18 server on the runner, and `test/integration/run.sh` runs
+against that server.
 
-1. **Native integration tests.** The packaged archive is installed into a
-   PostgreSQL 18 server on the runner, and `test/integration/run.sh` runs
-   against that server.
-2. **CNPG image tests.** `docker/cnpg/Dockerfile` builds an image from the
-   packaged archive and the pinned CloudNativePG image. The tests run inside
-   that image and start PostgreSQL with the installed module.
+`_build-extension-images.yml` then builds the CloudNativePG extension image
+from the same archive and runs two suites:
 
-The CNPG job runs for the pinned image in the matrix. It does not claim
-support for other CloudNativePG variants.
+1. **Container test.** `test/cnpg/run-extension-image.sh` mounts the image
+   filesystem read-only at `/extensions/oidc-validator` inside the pinned
+   CloudNativePG image and runs the OAuth suite.
+2. **Kubernetes test.** `test/k8s/run.sh` creates a kind cluster with
+   Kubernetes 1.35, installs CloudNativePG, and uses the real
+   `spec.postgresql.extensions` stanza with the unmodified official
+   PostgreSQL image.
+
+Both suites run for the pinned image in `ci/cnpg-images.env`. They do not
+claim support for other CloudNativePG variants.
 
 ## Job details
 
@@ -62,7 +69,8 @@ support for other CloudNativePG variants.
 | `unit` | JWKS key selection, scopes, Azure scope matching, issuer URL handling |
 | `sanitizers` | Unit tests pass under AddressSanitizer and the full integration suite passes under UndefinedBehaviorSanitizer |
 | `validate / integration` | The packaged archive authenticates in a native PostgreSQL 18 server |
-| `validate / cnpg-image` | The packaged archive loads and authenticates in the pinned CNPG image |
+| `extension-images / extension-image` | The OCI extension image has the expected layout, runtime libraries, and OAuth behavior inside the pinned CNPG image |
+| `extension-images / kubernetes` | CloudNativePG mounts the image as an ImageVolume and PostgreSQL authenticates through it |
 | `upstream-build` | The upstream contrib Make and Meson builds still work. clang-tidy reports findings without blocking, because the upstream tree has existing style findings. |
 | `upstream-e2e` | The upstream Keycloak device-flow test still works with a browser |
 | `rpm-build` | The RPM packaging still builds |

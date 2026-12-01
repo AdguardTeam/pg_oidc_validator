@@ -1,90 +1,99 @@
-# CNPG image validation
+# CloudNativePG container test
 
-This directory validates a packaged release archive inside the pinned
-CloudNativePG PostgreSQL image. The test starts PostgreSQL in the image, loads
-the installed module, and authenticates with tokens minted on the host.
+This directory validates the OCI extension image inside the pinned
+CloudNativePG PostgreSQL image. The test mounts the image filesystem
+read-only at `/extensions/oidc-validator`, which is the layout that
+Kubernetes ImageVolume provides. The validator is not copied into the
+PostgreSQL library directory.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `Dockerfile.test` | Test-only overlay that trusts the mock provider CA |
+| `in-container-extension.sh` | Runs inside the CloudNativePG image as the `postgres` user |
+| `run-extension-image.sh` | Host driver: checks the image, extracts it, and starts the container |
 | `make-tokens.sh` | Mints the tokens and writes `tokens.env` |
-| `run-in-container.sh` | Runs inside the image as the `postgres` user |
 
-The overlay starts from the image built by `docker/cnpg/Dockerfile` and adds
-one CA certificate for the host mock provider. It does not change the module.
+`test/k8s` runs the CloudNativePG ImageVolume test on a real cluster.
 
-## CI flow
+## What `run-extension-image.sh` checks
 
-The `cnpg-image` job in `.github/workflows/_validate-artifacts.yml`:
+The driver checks the image before it starts PostgreSQL:
 
-1. downloads the packaged archive for the architecture;
-2. starts the mock OIDC provider on the runner;
-3. writes `tokens.env` with a token per test user;
-4. serves the archive and `SHA256SUMS` over HTTP;
-5. builds `docker/cnpg/Dockerfile` with that HTTP URL as
-   `RELEASE_BASE_URL`;
-6. builds `Dockerfile.test` on top;
-7. runs `run-in-container.sh` in the final image.
+- the platform is the requested architecture;
+- the image has no entrypoint and no command;
+- the image user is `65532:65532`;
+- the OCI labels contain the version, the source commit, and the
+  PostgreSQL major version;
+- the filesystem has only `lib`, `system`, `licenses`, `LICENSE` and
+  `BUILD-INFO.json`;
+- no file in the image is executable;
+- `lib/pg_oidc_validator.so` is byte-identical to the release archive.
 
-This exercises the real download, checksum, extraction, and install steps.
+It then mounts the filesystem read-only and runs these checks:
 
-## What `run-in-container.sh` proves
-
-- The installed library finds every runtime shared library.
+- the module is absent from `pg_config --pkglibdir`;
+- the module and the metadata are readable by the non-root user;
+- the volume is read-only;
+- the image has no extension control directory;
+- every runtime library resolves, and the additional libraries come from
+  the image;
 - PostgreSQL starts with `shared_preload_libraries` and
-  `oauth_validator_libraries`.
-- `pg_get_loaded_modules()` reports the release version.
-- TLS authentication works.
-- Native identity mapping maps the `email` claim to the database role.
-- A second issuer authenticates.
-- An EC key authenticates.
-- Non-TLS authentication works.
-- Empty scope opt-out works.
-- Requesting an unauthorized role is rejected.
-- A non-TLS connection is rejected where only a `hostssl` rule is
-  configured.
+  `oauth_validator_libraries`;
+- `pg_get_loaded_modules()` reports the release version;
+- `dynamic_library_path` contains the mounted library directory;
+- TLS authentication works;
+- native identity mapping maps the `email` claim to the database role;
+- a second issuer authenticates;
+- an EC key authenticates;
+- non-TLS authentication works;
+- empty scope opt-out works;
+- requesting an unauthorized role is rejected;
+- a non-TLS connection is rejected where only `hostssl` is configured.
 
-The script exits non-zero if any check fails and prints the PostgreSQL log
-tail.
+The test adds the throwaway CA of the mock provider to a copy of the system
+trust bundle and bind-mounts the copy over `/etc/ssl/certs/ca-certificates.crt`.
+The PostgreSQL image itself is not modified.
 
 ## Reproduce locally
 
-The job needs a Linux Docker host. The container and the mock provider share
-the host network namespace, so the issuer URL uses `127.0.0.1`.
+The job needs a Linux Docker host, because the container and the mock
+provider share the host network namespace. On Docker Desktop for macOS,
+start the provider in a container on the host network.
+
+Build the image, then run the test:
 
 ```sh
-work=/tmp/cnpg-test
 version=1.1.0-adg.1
 arch=amd64
+work=$PWD/test-work
 
-mkdir -p "$work/releases/download/v${version}"
+ci/package-extension.sh \
+  --artifact "dist/pg_oidc_validator-v${version}-pg18-linux-${arch}.tar.gz" \
+  --version "$version" --pg-major 18 --arch "$arch" \
+  --cnpg-image "$(ci/cnpg-image.sh standard-bookworm image)" \
+  --distribution bookworm --builder-image pg-oidc-builder:pg18 \
+  --out dist/extension
+
+docker buildx build --load --platform "linux/$arch" \
+  --build-arg VERSION="$version" \
+  --build-arg TARGETARCH="$arch" \
+  --build-arg REVISION="$(git rev-parse HEAD)" \
+  --build-arg CNPG_IMAGE="$(ci/cnpg-image.sh standard-bookworm image)" \
+  -f ci/extension.Dockerfile \
+  -t pg-oidc-extension:test dist/extension
+
+mkdir -p "$work"
 test/integration/start-mock.sh "$work"
 test/cnpg/make-tokens.sh "$work" "$work/tokens.env" "$version"
-cp dist/*.tar.gz "$work/releases/download/v${version}/"
-(cd "$work/releases/download/v${version}" && sha256sum *.tar.gz > SHA256SUMS)
-cp dist/oauth_conn_test "$work/"
-cp test/cnpg/run-in-container.sh "$work/"
-chmod +x "$work/oauth_conn_test" "$work/run-in-container.sh"
-chmod -R a+rX "$work"
+cp dist/oauth_conn_test test/cnpg/in-container-extension.sh "$work/"
+chmod +x "$work/oauth_conn_test" "$work/in-container-extension.sh"
 
-python3 -m http.server 8080 --bind 127.0.0.1 --directory "$work" &
-
-docker build --network host \
-  --build-arg VALIDATOR_VERSION="$version" \
-  --build-arg TARGETARCH="$arch" \
-  --build-arg RELEASE_BASE_URL="http://127.0.0.1:8080/releases/download" \
-  -f docker/cnpg/Dockerfile -t pg-oidc-cnpg:test docker/cnpg
-
-docker build --build-arg TEST_BASE_IMAGE=pg-oidc-cnpg:test \
-  -f test/cnpg/Dockerfile.test -t pg-oidc-cnpg:validate "$work"
-
-docker run --rm --network host -v "$work:/test:ro" \
-  -e TOKENS_FILE=/test/tokens.env \
-  -e OAUTH_CLIENT=/test/oauth_conn_test \
-  --entrypoint /test/run-in-container.sh pg-oidc-cnpg:validate
+test/cnpg/run-extension-image.sh \
+  --image pg-oidc-extension:test \
+  --cnpg-image "$(ci/cnpg-image.sh standard-bookworm image)" \
+  --work "$work" \
+  --version "$version" \
+  --artifact "dist/pg_oidc_validator-v${version}-pg18-linux-${arch}.tar.gz" \
+  --arch "$arch"
 ```
-
-On Docker Desktop for macOS, `--network host` does not share the macOS host
-network. Use a Linux virtual machine or run the job in GitHub Actions.

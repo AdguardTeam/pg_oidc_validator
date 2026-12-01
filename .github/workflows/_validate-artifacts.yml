@@ -11,6 +11,9 @@ on:
       artifact_prefix:
         type: string
         default: build
+      ref:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -34,6 +37,8 @@ jobs:
       PG_MAJOR: ${{ matrix.pg }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - name: Install PostgreSQL and test dependencies
         run: ci/install-test-deps.sh
       - name: Download packaged artifact
@@ -60,93 +65,3 @@ jobs:
             test/integration/.work/mock.log
           if-no-files-found: ignore
           retention-days: 7
-
-  cnpg-image:
-    name: CNPG image linux/${{ matrix.arch }} (${{ matrix.cnpg_name }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - pg: 18
-            arch: amd64
-            runner: ubuntu-24.04
-            cnpg_name: standard-bookworm
-            cnpg_image: ghcr.io/cloudnative-pg/postgresql:18.7-standard-bookworm@sha256:16127a86b16cfb45269aec7c1be34e4d29d347ef505745941aabb2767879b25a
-          - pg: 18
-            arch: arm64
-            runner: ubuntu-24.04-arm
-            cnpg_name: standard-bookworm
-            cnpg_image: ghcr.io/cloudnative-pg/postgresql:18.7-standard-bookworm@sha256:16127a86b16cfb45269aec7c1be34e4d29d347ef505745941aabb2767879b25a
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install test driver dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl jq openssl python3 python3-cryptography python3-jwt
-      - name: Download packaged artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ inputs.artifact_prefix }}-pg${{ matrix.pg }}-linux-${{ matrix.arch }}
-          path: dist
-      - name: Start mock OIDC provider and artifact server
-        run: |
-          set -euo pipefail
-          work="$RUNNER_TEMP/cnpg-test"
-          mkdir -p "$work"
-          test/integration/start-mock.sh "$work"
-          test/cnpg/make-tokens.sh "$work" "$work/tokens.env" "${{ inputs.version }}"
-          mkdir -p "$work/releases/download/v${{ inputs.version }}"
-          cp dist/*.tar.gz "$work/releases/download/v${{ inputs.version }}/"
-          (
-            cd "$work/releases/download/v${{ inputs.version }}"
-            sha256sum *.tar.gz > SHA256SUMS
-          )
-          cp dist/oauth_conn_test "$work/"
-          cp test/cnpg/run-in-container.sh "$work/"
-          chmod +x "$work/oauth_conn_test" "$work/run-in-container.sh"
-          chmod -R a+rX "$work"
-          nohup python3 -m http.server 8080 --bind 127.0.0.1 --directory "$work" \
-            >"$work/http.log" 2>&1 &
-          echo "$!" >"$work/http.pid"
-          for _ in $(seq 1 30); do
-            curl -fsS "http://127.0.0.1:8080/releases/download/v${{ inputs.version }}/SHA256SUMS" >/dev/null && exit 0
-            sleep 1
-          done
-          cat "$work/http.log" >&2
-          exit 1
-      - name: Build the CNPG example image from the release artifact
-        run: |
-          set -euo pipefail
-          work="$RUNNER_TEMP/cnpg-test"
-          DOCKER_BUILDKIT=1 docker build --network host \
-            --build-arg CNPG_IMAGE="${{ matrix.cnpg_image }}" \
-            --build-arg VALIDATOR_VERSION="${{ inputs.version }}" \
-            --build-arg PG_MAJOR="${{ matrix.pg }}" \
-            --build-arg TARGETARCH="${{ matrix.arch }}" \
-            --build-arg RELEASE_BASE_URL="http://127.0.0.1:8080/releases/download" \
-            -f docker/cnpg/Dockerfile \
-            -t pg-oidc-cnpg:test docker/cnpg
-          DOCKER_BUILDKIT=1 docker build \
-            --build-arg TEST_BASE_IMAGE=pg-oidc-cnpg:test \
-            -f test/cnpg/Dockerfile.test \
-            -t pg-oidc-cnpg:validate "$work"
-      - name: Validate the artifact inside the CNPG image
-        run: |
-          set -euo pipefail
-          work="$RUNNER_TEMP/cnpg-test"
-          docker run --rm --network host \
-            -v "$work:/test:ro" \
-            -e TOKENS_FILE=/test/tokens.env \
-            -e OAUTH_CLIENT=/test/oauth_conn_test \
-            --entrypoint /test/run-in-container.sh \
-            pg-oidc-cnpg:validate
-      - name: Stop test servers
-        if: always()
-        run: |
-          set +e
-          work="$RUNNER_TEMP/cnpg-test"
-          [ -f "$work/http.pid" ] && kill "$(cat "$work/http.pid")"
-          [ -f "$work/mock.pid" ] && kill "$(cat "$work/mock.pid")"

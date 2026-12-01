@@ -114,6 +114,53 @@ release.
 The version reported by `pg_get_loaded_modules()` is the same downstream
 version string.
 
+## Extension image
+
+Each release also publishes a multi-architecture OCI image:
+
+```text
+ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v<version>
+ghcr.io/adguardteam/pg_oidc_validator:18-bookworm
+```
+
+The versioned tag is immutable. The rolling tag points at the newest
+PostgreSQL 18 bookworm release. The image contains the same
+`lib/pg_oidc_validator.so` as the archive for the same architecture.
+
+Image layout:
+
+```text
+lib/pg_oidc_validator.so
+system/<runtime libraries that the CNPG image does not provide>
+licenses/<debian-package>/copyright
+LICENSE
+BUILD-INFO.json
+```
+
+`BUILD-INFO.json` is the archive metadata plus an `extension` object with the
+target image, the per-architecture binary checksum, the archive checksum, the
+runtime library list, and the `ld_library_path` value.
+
+Image labels:
+
+| Label | Meaning |
+| --- | --- |
+| `org.opencontainers.image.version` | Downstream version |
+| `org.opencontainers.image.revision` | Source commit |
+| `org.opencontainers.image.source` | Source repository |
+| `org.opencontainers.image.licenses` | `Apache-2.0` |
+| `io.cloudnativepg.image.base.name` | Tested CloudNativePG image |
+| `io.cloudnativepg.image.base.pgmajor` | PostgreSQL major version |
+| `io.cloudnativepg.image.base.os` | Target distribution |
+
+The image index carries per-architecture annotations
+`io.adguard.pg-oidc-validator.binary.sha256.linux-<arch>` and
+`io.adguard.pg-oidc-validator.artifact.sha256.linux-<arch>`.
+
+The `IMAGE-DIGESTS` release asset lists the index digest and the manifest
+digest for each architecture. See [CNPG.md](../CNPG.md) for the cluster
+configuration.
+
 ## Tested target images
 
 The release pipeline validates the packaged archive in these images:

@@ -1,0 +1,8 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+# Kubernetes 1.35 enables the ImageVolume feature by default, and containerd
+# 2.1.0 or newer serves the image volume source. The node image is pinned in
+# ci/cnpg-test.env and substituted by test/k8s/run.sh.
+nodes:
+  - role: control-plane
+    image: __KIND_NODE_IMAGE__

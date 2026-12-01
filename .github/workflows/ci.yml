@@ -95,3 +95,11 @@ jobs:
     with:
       version: 0.0.0-adg.ci.${{ github.run_number }}
       artifact_prefix: build
+
+  extension-images:
+    name: Build extension images
+    needs: build
+    uses: ./.github/workflows/_build-extension-images.yml
+    with:
+      version: 0.0.0-adg.ci.${{ github.run_number }}
+      artifact_prefix: build
