@@ -200,6 +200,12 @@ A load follows this sequence:
    Otherwise it polls the cache for up to the request timeout, because another
    backend is fetching. If the fetch does not complete, the token is rejected.
 
+Two fetches can overlap when a slow request outlives the refresh slot. An entry
+records when its request started, and a response from an earlier request never
+replaces a response from a later one. An invalid response from a forced refresh
+removes the cached key set, so later connections fail closed instead of
+authenticating with keys the endpoint no longer publishes.
+
 When a token names an unknown key ID, the module asks for one forced refresh.
 The same slot limits that refresh, so a stream of tokens with random key IDs
 causes at most one request for each interval, for each issuer. A signature

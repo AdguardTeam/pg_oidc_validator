@@ -66,7 +66,7 @@ class dshash {
   };
 
   static constexpr uint32 shared_magic = 0x50474f49;  // "PGOI"
-  static constexpr uint32 shared_layout_version = 1;
+  static constexpr uint32 shared_layout_version = 2;
 
   static Size shared_mem_size() { return MAXALIGN(sizeof(shared_state)); }
 

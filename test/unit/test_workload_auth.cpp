@@ -304,6 +304,17 @@ TEST(rejects_out_of_range_time_claims) {
   CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "not a well-formed JWT");
 }
 
+TEST(rejects_time_claims_outside_the_calendar_range) {
+  harness h;
+  h.add(make_issuer("prod-eu", "https://oidc.prod-eu.example.internal")).trust_all();
+
+  auto options = testutil::token_options{};
+  options.raw_payload = R"JSON({"iss":"https://oidc.prod-eu.example.internal","aud":"agrd-postgres",
+    "sub":"system:serviceaccount:prod:dnsbackend-service","iat":1,"exp":1e100})JSON";
+
+  CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "outside the supported range");
+}
+
 TEST(rejects_unsupported_and_unsigned_tokens) {
   harness h;
   h.add(make_issuer("prod-eu", "https://oidc.prod-eu.example.internal")).trust_all();

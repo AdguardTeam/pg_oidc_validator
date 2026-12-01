@@ -75,9 +75,10 @@ objects:
 
 ```sql
 CREATE ROLE dnsbackend_prod LOGIN;
+CREATE ROLE dnsbackend_us LOGIN;
 CREATE ROLE dnsbackend_dev LOGIN;
 
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO dnsbackend_prod;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO dnsbackend_prod, dnsbackend_us;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO dnsbackend_dev;
 ```
 
@@ -87,10 +88,11 @@ Add rules to `pg_hba.conf`:
 
 ```conf
 # Production workloads from two clusters.
-hostnossl all all 10.0.0.0/8 oauth issuer=https://oidc.prod-eu.example.internal scope="" map=workloads
+hostnossl all all 10.100.0.0/16 oauth issuer=https://oidc.prod-eu.example.internal scope="" map=workloads
 
-# Development workloads from one cluster.
-host      all all 10.1.0.0/8 oauth issuer=https://oidc.dev.example.internal scope="" map=workloads
+# Development workloads from one cluster. Use a range that does not overlap the
+# production rule above.
+host      all all 10.101.0.0/16 oauth issuer=https://oidc.dev.example.internal scope="" map=workloads
 ```
 
 The `issuer` value is the URL of one entry in the profile. PostgreSQL sends it

@@ -389,7 +389,7 @@ check_allowed "read-only role can read" dnsbackend_prod "sslmode=disable" "${tok
   "SELECT body FROM payload WHERE id = 1" "row"
 
 if "${CLIENT}" "host=127.0.0.1 port=${PGPORT} dbname=testdb user=dnsbackend_prod $(client_oauth_params) sslmode=disable" \
-    "INSERT INTO payload VALUES (2, 'x')" "${token_eu}" >/dev/null 2>&1; then
+    "INSERT INTO payload VALUES (2, 'x') RETURNING id" "${token_eu}" >/dev/null 2>&1; then
   fail "read-only role must not write"
 else
   pass "read-only role must not write"

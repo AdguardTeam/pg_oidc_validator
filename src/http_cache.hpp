@@ -39,6 +39,9 @@ struct http_cache_entry {
   // usable until usable_until, but only when a refresh attempt fails.
   time_t fresh_until;
   time_t usable_until;
+  // When the request that produced this payload started. A later request must
+  // not be overwritten by a response from a request that started earlier.
+  time_t request_started_at;
 
   static constexpr auto compare = dshash_strcmp;
   static constexpr auto hash = dshash_strhash;
@@ -152,8 +155,10 @@ class http_cache {
     });
   }
 
+  // Returns false when the payload was not stored: it is too large, it is empty,
+  // or a response from a later request is already cached.
   bool store(const std::string& key, const std::string& source, const std::string& payload, int fresh_seconds,
-             int stale_seconds) {
+             int stale_seconds, time_t request_started_at = 0) {
     return pg_try([&]() -> bool {
       if (!cache_.has_value()) {
         return false;
@@ -174,16 +179,26 @@ class http_cache {
       }
 
       const time_t now = time(nullptr);
+      const time_t started = request_started_at == 0 ? now : request_started_at;
       const time_t fresh_until = now + std::max(fresh_seconds, 0);
       const time_t usable_until = fresh_until + std::max(stale_seconds, 0);
 
       auto [entry_ref, _] = cache_->find_or_insert(key.c_str());
+
+      // Two fetches can overlap when the refresh slot expires before a slow
+      // request finishes. The response of the request that started later must
+      // win, so that an older key set cannot replace a newer one.
+      if (std::string_view(entry_ref->source.data()) == source && entry_ref->request_started_at > started) {
+        elog(DEBUG1, "Ignoring a response that started before the cached one: %s", key.c_str());
+        return false;
+      }
 
       copy_string(entry_ref->key, key);
       copy_string(entry_ref->source, source);
       copy_string(entry_ref->payload, payload);
       entry_ref->fresh_until = fresh_until;
       entry_ref->usable_until = usable_until;
+      entry_ref->request_started_at = started;
 
       return true;
     });

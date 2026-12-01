@@ -23,6 +23,10 @@ constexpr std::size_t max_service_account_part_length = 253;
 constexpr unsigned char first_printable_ascii = log_utils::first_printable_ascii;
 constexpr unsigned char last_printable_ascii = log_utils::last_printable_ascii;
 constexpr std::string_view service_account_prefix = "system:serviceaccount:";
+// JWT time claims outside the years 1..9999 cannot be represented as a calendar
+// time. Bound them before jwt-cpp converts them to a time point.
+constexpr double earliest_claim_time = -62135596800.0;  // 0001-01-01T00:00:00Z
+constexpr double latest_claim_time = 253402300799.0;    // 9999-12-31T23:59:59Z
 
 struct service_account_subject {
   std::string ns;
@@ -171,9 +175,15 @@ void validate_temporal_claims(const picojson::object& payload, double now, doubl
 
   const auto not_before = number_claim(payload, "nbf");
 
+  const auto in_range = [](double value) { return value >= earliest_claim_time && value <= latest_claim_time; };
+
   if (!std::isfinite(*expires_at) || !std::isfinite(*issued_at) ||
       (not_before.has_value() && !std::isfinite(*not_before))) {
     throw std::runtime_error("token has a non-finite time claim");
+  }
+
+  if (!in_range(*expires_at) || !in_range(*issued_at) || (not_before.has_value() && !in_range(*not_before))) {
+    throw std::runtime_error("token has a time claim outside the supported range");
   }
 
   if (now > *expires_at + skew) {
