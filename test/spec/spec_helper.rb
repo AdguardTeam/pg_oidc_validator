@@ -124,10 +124,14 @@ module TestHelpers
       "--headless"
     ].join(' ')
 
-    stdout, stderr, status = run_command(cmd)
+    stdout, stderr, status = Open3.capture3(cmd)
 
     output_file = File.join(SCRIPT_DIR, 'selenium_output.log')
     File.write(output_file, "STDOUT:\n#{stdout}\n\nSTDERR:\n#{stderr}\n")
+
+    unless status.success?
+      raise "Selenium device flow failed: #{cmd}\nSTDOUT:\n#{stdout}\nSTDERR:\n#{stderr}"
+    end
 
     [stdout, stderr, status]
   end
