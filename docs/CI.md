@@ -117,17 +117,26 @@ compiled module is small and is rebuilt on every run.
 
 ## Required status checks
 
-Configure branch protection to require:
+Configure branch protection with the checks that GitHub actually reports.
+Reusable workflows called with `uses:` do not create a check of their own;
+GitHub reports the child jobs:
 
-- `Format`
-- `Build binaries`
-- `Unit tests`
+- `Format` and `Formatting Check`
+- `Build binaries / Build pg18 linux/amd64`
+- `Build binaries / Build pg18 linux/arm64`
+- `Unit tests` (both workflows)
 - `Sanitizers`
-- `Validate artifacts`
+- `Validate artifacts / Integration linux/amd64`
+- `Validate artifacts / Integration linux/arm64`
+- `Build extension images / Extension image linux/amd64`
+- `Build extension images / Extension image linux/arm64`
+- `Build extension images / Kubernetes ImageVolume linux/amd64`
+- `PostgreSQL 18 integration`
 
 The RPM and upstream build workflows provide extra coverage and can be
-required after they have a stable history. The Oracle Linux 9 RPM build is
-advisory because the PGDG EL9 repository is intermittently unavailable.
+required after they have a stable history. The Oracle Linux 9 RPM job is
+marked experimental: a failure does not fail the workflow run, but the job
+check is still reported as failed.
 
 ## Reproduce a build locally
 

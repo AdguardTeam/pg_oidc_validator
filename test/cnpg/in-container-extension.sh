@@ -127,12 +127,16 @@ else
     not_ok "BUILD-INFO.json records the release version and binary checksum" "$(cat "$EXTENSION_DIR/BUILD-INFO.json")"
 fi
 
-if touch "$EXTENSION_DIR/.write-test" 2>/dev/null; then
-    rm -f "$EXTENSION_DIR/.write-test"
-    not_ok "the extension volume is mounted read-only"
-else
+write_error=$(touch "$EXTENSION_DIR/.write-test" 2>&1 || true)
+case "$write_error" in
+*"Read-only file system"*)
     ok "the extension volume is mounted read-only"
-fi
+    ;;
+*)
+    rm -f "$EXTENSION_DIR/.write-test" 2>/dev/null || true
+    not_ok "the extension volume is mounted read-only" "$write_error"
+    ;;
+esac
 
 if [ -d "$EXTENSION_DIR/share" ]; then
     not_ok "the image has no extension control directory"

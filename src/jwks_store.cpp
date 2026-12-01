@@ -22,6 +22,7 @@ extern "C" {
 namespace {
 
 constexpr int poll_interval_microseconds = 25 * 1000;
+constexpr int max_refresh_attempts = 5;
 constexpr long max_wait_seconds = 5;
 constexpr long microseconds_per_second = long{1000} * 1000;
 constexpr long microseconds_per_millisecond = 1000;
@@ -145,6 +146,10 @@ class store {
     }
 
     if (response.cache_forbidden) {
+      // The new key set must replace the cached one, and the slot must be free
+      // so later connections can fetch it again.
+      cache_->erase_if_older(jwks_key_, uri, started);
+      cache_->release_refresh_slot(jwks_slot_, started);
       elog(DEBUG1, "JWKS for issuer \"%s\" must not be cached", issuer_.name.c_str());
     } else if (!cache_->store(jwks_key_, uri, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds,
                               started)) {
@@ -157,61 +162,67 @@ class store {
  private:
   std::string fetch_json_cached(const std::string& key, const std::string& url, const std::string& slot,
                                 const char* what) {
-    const auto cached = cache_->lookup(key, url);
+    for (int attempt = 0; attempt < max_refresh_attempts; ++attempt) {
+      const auto cached = cache_->lookup(key, url);
 
-    if (cached.has_value() && cached->fresh) {
-      elog(DEBUG1, "Using cached %s for issuer \"%s\"", what, issuer_.name.c_str());
-      return cached->payload;
-    }
+      if (cached.has_value() && cached->fresh) {
+        elog(DEBUG1, "Using cached %s for issuer \"%s\"", what, issuer_.name.c_str());
+        return cached->payload;
+      }
 
-    if (!cache_->try_acquire_refresh_slot(slot, settings_.refresh_interval_seconds)) {
+      if (cache_->try_acquire_refresh_slot(slot, settings_.refresh_interval_seconds)) {
+        http_client http;
+        const time_t started = time(nullptr);
+
+        try {
+          const http_response response = http.fetch(url, settings_.http);
+
+          if (response.cache_forbidden) {
+            // Do not keep an older document: a removed key or a stale discovery
+            // document must not stay usable. Release the slot so waiting
+            // backends fetch the document themselves.
+            cache_->erase_if_older(key, url, started);
+            cache_->release_refresh_slot(slot, started);
+            elog(DEBUG1, "%s for issuer \"%s\" must not be cached", what, issuer_.name.c_str());
+          } else if (!cache_->store(key, url, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds,
+                                    started)) {
+            elog(DEBUG1, "%s for issuer \"%s\" was not cached", what, issuer_.name.c_str());
+          }
+
+          return response.body;
+        } catch (const std::exception& ex) {
+          // The request can take up to http_timeout seconds. Read the cache again:
+          // the previously examined copy may be past usable_until by now.
+          const auto fallback = reuse_usable_cache(key, url, what);
+
+          if (fallback.has_value()) {
+            elog(COMMERROR, "Failed to refresh %s for issuer \"%s\", using cached copy: %s", what, issuer_.name.c_str(),
+                 ex.what());
+            return *fallback;
+          }
+
+          throw std::runtime_error(std::string("failed to fetch ") + what + " for issuer \"" + issuer_.name +
+                                   "\" from \"" + url + "\": " + ex.what());
+        }
+      }
+
       const auto stale = reuse_usable_cache(key, url, what);
 
       if (stale.has_value()) {
         return *stale;
       }
 
-      // Another backend is fetching right now. Wait for it to publish instead of
-      // failing a burst of new connections, but never longer than the request
-      // timeout (a dead refresher must not pin authentication).
-      const auto published = wait_for_payload(key, url, what);
+      // Another backend is fetching. Wait for it to publish, and retry when it
+      // releases the slot after a non-cacheable response instead of failing.
+      const auto published = wait_for_payload(key, url, slot, what);
 
       if (published.has_value()) {
         return published->payload;
       }
-
-      throw std::runtime_error(std::string("no cached ") + what + " for issuer \"" + issuer_.name +
-                               "\" and a concurrent refresh did not complete in time");
     }
 
-    http_client http;
-    const time_t started = time(nullptr);
-
-    try {
-      const http_response response = http.fetch(url, settings_.http);
-
-      if (response.cache_forbidden) {
-        elog(DEBUG1, "%s for issuer \"%s\" must not be cached", what, issuer_.name.c_str());
-      } else if (!cache_->store(key, url, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds,
-                                started)) {
-        elog(DEBUG1, "%s for issuer \"%s\" was not cached", what, issuer_.name.c_str());
-      }
-
-      return response.body;
-    } catch (const std::exception& ex) {
-      // The request can take up to http_timeout seconds. Read the cache again:
-      // the previously examined copy may be past usable_until by now.
-      const auto fallback = reuse_usable_cache(key, url, what);
-
-      if (fallback.has_value()) {
-        elog(COMMERROR, "Failed to refresh %s for issuer \"%s\", using cached copy: %s", what, issuer_.name.c_str(),
-             ex.what());
-        return *fallback;
-      }
-
-      throw std::runtime_error(std::string("failed to fetch ") + what + " for issuer \"" + issuer_.name + "\" from \"" +
-                               url + "\": " + ex.what());
-    }
+    throw std::runtime_error(std::string("no cached ") + what + " for issuer \"" + issuer_.name +
+                             "\" and a concurrent refresh did not complete in time");
   }
 
   [[nodiscard]] std::optional<std::string> reuse_usable_cache(const std::string& key, const std::string& url,
@@ -227,7 +238,7 @@ class store {
   }
 
   [[nodiscard]] std::optional<pg::cached_payload> wait_for_payload(const std::string& key, const std::string& url,
-                                                                   const char* what) const {
+                                                                   const std::string& slot, const char* what) const {
     const long budget_microseconds =
         std::min(settings_.http.request_timeout_seconds, max_wait_seconds) * microseconds_per_second;
     long waited_microseconds = 0;
@@ -246,6 +257,11 @@ class store {
         elog(DEBUG1, "Picked up %s for issuer \"%s\" after waiting %ld ms", what, issuer_.name.c_str(),
              waited_microseconds / microseconds_per_millisecond);
         return cached;
+      }
+
+      if (!cache_->refresh_slot_held(slot)) {
+        elog(DEBUG1, "Refresh slot for issuer \"%s\" was released; retrying", issuer_.name.c_str());
+        return std::nullopt;
       }
     }
 

@@ -216,6 +216,59 @@ class http_cache {
     });
   }
 
+  // Removes a cached payload only when no newer response replaced it. The
+  // source and the request start time prevent an older response from deleting
+  // a payload that a concurrent request published after this one started.
+  void erase_if_older(const std::string& key, const std::string& source, time_t started) {
+    pg_try([&]() {
+      if (!cache_.has_value() || key.length() > max_key_len) {
+        return;
+      }
+
+      auto entry_ref = cache_->find(key.c_str(), true);
+
+      if (!entry_ref.has_value() || std::string_view(entry_ref->get()->source.data()) != source ||
+          entry_ref->get()->request_started_at > started) {
+        return;
+      }
+
+      cache_->erase_locked(*entry_ref);
+    });
+  }
+
+  // Releases the refresh throttle after a response that must not be cached, so
+  // that waiting backends can fetch the document themselves. The acquisition
+  // time guards against deleting a slot that another backend acquired later.
+  void release_refresh_slot(const std::string& key, time_t acquired_at) {
+    pg_try([&]() {
+      if (!cache_.has_value() || key.length() > max_key_len) {
+        return;
+      }
+
+      auto entry_ref = cache_->find(key.c_str(), true);
+
+      if (entry_ref.has_value() && entry_ref->get()->request_started_at == acquired_at) {
+        cache_->erase_locked(*entry_ref);
+      }
+    });
+  }
+
+  [[nodiscard]] bool refresh_slot_held(const std::string& key) {
+    return pg_try([&]() -> bool {
+      if (!cache_.has_value() || key.length() > max_key_len) {
+        return false;
+      }
+
+      auto entry_ref = cache_->find(key.c_str(), false);
+
+      if (!entry_ref.has_value()) {
+        return false;
+      }
+
+      return time(nullptr) < entry_ref->get()->usable_until;
+    });
+  }
+
   bool try_acquire_refresh_slot(const std::string& key, int interval_seconds) {
     return pg_try([&]() -> bool {
       if (!cache_.has_value() || key.length() > max_key_len) {
@@ -233,6 +286,7 @@ class http_cache {
           }
 
           entry_ref->get()->usable_until = now + std::max(interval_seconds, 1);
+          entry_ref->get()->request_started_at = now;
           return true;
         }
       }
@@ -246,6 +300,7 @@ class http_cache {
       copy_string(entry_ref->key, key);
       entry_ref->fresh_until = now;
       entry_ref->usable_until = now + std::max(interval_seconds, 1);
+      entry_ref->request_started_at = now;
       return true;
     });
   }
