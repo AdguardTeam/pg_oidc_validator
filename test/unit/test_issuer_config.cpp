@@ -1,7 +1,6 @@
-#include "issuer_config.hpp"
-
 #include <string>
 
+#include "issuer_config.hpp"
 #include "test_framework.hpp"
 
 namespace {

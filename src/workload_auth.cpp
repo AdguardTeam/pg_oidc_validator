@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <ranges>
@@ -11,15 +12,16 @@
 #include <utility>
 #include <vector>
 
+#include "log_utils.hpp"
+
 namespace {
 
 constexpr std::size_t max_token_length = std::size_t{16} * 1024;
 constexpr std::size_t max_identity_length = 1024;
 constexpr std::size_t max_subject_length = 512;
-constexpr std::size_t max_log_value_length = 128;
 constexpr std::size_t max_service_account_part_length = 253;
-constexpr unsigned char first_printable_ascii = 0x20;
-constexpr unsigned char last_printable_ascii = 0x7e;
+constexpr unsigned char first_printable_ascii = log_utils::first_printable_ascii;
+constexpr unsigned char last_printable_ascii = log_utils::last_printable_ascii;
 constexpr std::string_view service_account_prefix = "system:serviceaccount:";
 
 struct service_account_subject {
@@ -32,23 +34,8 @@ bool is_printable_ascii(std::string_view value) {
                              [](unsigned char c) { return c > first_printable_ascii && c <= last_printable_ascii; });
 }
 
-// Token-controlled strings end up in server log lines; strip anything that could
-// forge a log record and cap the length.
-std::string log_value(std::string_view value, std::size_t max_length = max_log_value_length) {
-  std::string result;
-  result.reserve(std::min(value.length(), max_length));
-
-  for (const char c : value) {
-    if (result.size() >= max_length) {
-      result += "...";
-      break;
-    }
-
-    result += (c > first_printable_ascii && c < last_printable_ascii) ? c : '?';
-  }
-
-  return result;
-}
+// Token-controlled strings end up in server log lines.
+std::string log_value(std::string_view value) { return log_utils::sanitize(value); }
 
 bool is_identifier_char(unsigned char c) { return std::isalnum(c) != 0 || c == '.' || c == '_' || c == '-'; }
 
@@ -183,6 +170,11 @@ void validate_temporal_claims(const picojson::object& payload, double now, doubl
   }
 
   const auto not_before = number_claim(payload, "nbf");
+
+  if (!std::isfinite(*expires_at) || !std::isfinite(*issued_at) ||
+      (not_before.has_value() && !std::isfinite(*not_before))) {
+    throw std::runtime_error("token has a non-finite time claim");
+  }
 
   if (now > *expires_at + skew) {
     throw std::runtime_error("token has expired");
@@ -425,11 +417,13 @@ workload_validation validate_workload_token(const std::vector<const issuer_confi
   } catch (const unknown_signing_key&) {
     // Signing key rotation: the issuer may have published the key after our last
     // refresh. Refresh at most once, and only when the refresh throttle allows it.
-    if (!refresh_keys(*issuer)) {
+    const auto refreshed_keys = refresh_keys(*issuer);
+
+    if (!refreshed_keys.has_value()) {
       throw;
     }
 
-    verify_signature(decoded, token_alg, load_keys(*issuer), skew);
+    verify_signature(decoded, token_alg, *refreshed_keys, skew);
   }
 
   const auto token_issuer = string_claim(payload, "iss");

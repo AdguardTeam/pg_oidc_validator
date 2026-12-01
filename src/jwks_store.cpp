@@ -17,6 +17,7 @@ extern "C" {
 #include "http_cache.hpp"
 #include "jwk.hpp"
 #include "pg_utils.hpp"
+#include "url_scheme.hpp"
 
 namespace {
 
@@ -36,19 +37,46 @@ picojson::value parse_json_or_throw(const std::string& body, const std::string& 
   return document;
 }
 
-std::string extract_jwks_uri(const picojson::value& discovery, const std::string& issuer_name) {
+std::string extract_jwks_uri(const picojson::value& discovery, const issuer_config& issuer, bool allow_insecure_http) {
   if (!discovery.is<picojson::object>()) {
-    throw std::runtime_error("OIDC discovery document for issuer \"" + issuer_name + "\" is not a JSON object");
+    throw std::runtime_error("OIDC discovery document for issuer \"" + issuer.name + "\" is not a JSON object");
   }
 
   const auto& object = discovery.get<picojson::object>();
+
+  // The document must describe the issuer that we asked about.
+  const auto issuer_it = object.find("issuer");
+
+  if (issuer_it != object.end() &&
+      (!issuer_it->second.is<std::string>() || issuer_it->second.get<std::string>() != issuer.issuer)) {
+    throw std::runtime_error("OIDC discovery document for issuer \"" + issuer.name + "\" describes a different issuer");
+  }
+
   const auto it = object.find("jwks_uri");
 
   if (it == object.end() || !it->second.is<std::string>() || it->second.get<std::string>().empty()) {
-    throw std::runtime_error("OIDC discovery document for issuer \"" + issuer_name + "\" has no jwks_uri");
+    throw std::runtime_error("OIDC discovery document for issuer \"" + issuer.name + "\" has no jwks_uri");
   }
 
-  return it->second.get<std::string>();
+  const auto jwks_uri = it->second.get<std::string>();
+
+  // The discovered URL comes from a remote document, not from the administrator.
+  // A local file would let the endpoint choose an arbitrary path on the server.
+  switch (classify_url_scheme(jwks_uri)) {
+    case url_scheme::https:
+      return jwks_uri;
+    case url_scheme::http:
+      if (allow_insecure_http) {
+        return jwks_uri;
+      }
+      break;
+    case url_scheme::file:
+    case url_scheme::unsupported:
+      break;
+  }
+
+  throw std::runtime_error("OIDC discovery document for issuer \"" + issuer.name +
+                           "\" points to an unsupported jwks_uri");
 }
 
 class store {
@@ -71,7 +99,8 @@ class store {
     const std::string body = fetch_json_cached(discovery_key_, url, discovery_slot_, "OIDC discovery document");
 
     try {
-      return extract_jwks_uri(parse_json_or_throw(body, "OIDC discovery document"), issuer_.name);
+      return extract_jwks_uri(parse_json_or_throw(body, "OIDC discovery document"), issuer_,
+                              settings_.http.allow_insecure_http);
     } catch (const std::exception&) {
       cache_->invalidate(discovery_key_);
       throw;
@@ -91,19 +120,23 @@ class store {
     }
   }
 
-  bool refresh() {
+  std::optional<std::vector<signing_key>> refresh() {
     const std::string uri = resolve_jwks_uri();
 
     if (!cache_->try_acquire_refresh_slot(jwks_slot_, settings_.refresh_interval_seconds)) {
       elog(DEBUG1, "JWKS refresh for issuer \"%s\" is throttled", issuer_.name.c_str());
-      return false;
+      return std::nullopt;
     }
 
     http_client http;
     const http_response response = http.fetch(uri, settings_.http);
+    std::vector<signing_key> keys = parse_signing_keys(parse_json_or_throw(response.body, "JWKS document"));
 
-    cache_->store(jwks_key_, uri, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds);
-    return true;
+    if (!cache_->store(jwks_key_, uri, response.body, settings_.cache_ttl_seconds, settings_.max_stale_seconds)) {
+      elog(COMMERROR, "Failed to cache JWKS for issuer \"%s\"", issuer_.name.c_str());
+    }
+
+    return keys;
   }
 
  private:
@@ -200,6 +233,8 @@ std::vector<signing_key> load(const issuer_config& issuer, const jwks_settings& 
   return store(issuer, settings).load();
 }
 
-bool refresh(const issuer_config& issuer, const jwks_settings& settings) { return store(issuer, settings).refresh(); }
+std::optional<std::vector<signing_key>> refresh(const issuer_config& issuer, const jwks_settings& settings) {
+  return store(issuer, settings).refresh();
+}
 
 }  // namespace jwks_store

@@ -1,12 +1,12 @@
-#include "workload_auth.hpp"
-
 #include <ctime>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "test_framework.hpp"
 #include "token_helpers.hpp"
+#include "workload_auth.hpp"
 
 namespace {
 
@@ -72,20 +72,21 @@ struct harness {
 
   workload_validation run(const std::string& token, long now = test_now, long skew = test_skew) {
     return validate_workload_token(
-        trusted, token, [&](const issuer_config& issuer) {
+        trusted, token,
+        [&](const issuer_config& issuer) {
           ++load_calls;
           return keys_for(issuer);
         },
-        [&](const issuer_config&) {
+        [&](const issuer_config&) -> std::optional<std::vector<signing_key>> {
           ++refresh_calls;
 
           if (!refresh_allowed) {
-            return false;
+            return std::nullopt;
           }
 
           keys_by_issuer.clear();
           default_keys = rotated_keys;
-          return true;
+          return default_keys;
         },
         now, skew);
   }
@@ -292,6 +293,17 @@ TEST(rejects_missing_or_malformed_subject) {
   CHECK_THROWS_WITH(h.run(testutil::make_token(spaced)), "no usable subject");
 }
 
+TEST(rejects_out_of_range_time_claims) {
+  harness h;
+  h.add(make_issuer("prod-eu", "https://oidc.prod-eu.example.internal")).trust_all();
+
+  auto options = testutil::token_options{};
+  options.raw_payload = R"JSON({"iss":"https://oidc.prod-eu.example.internal","aud":"agrd-postgres",
+    "sub":"system:serviceaccount:prod:dnsbackend-service","iat":1,"exp":1e999})JSON";
+
+  CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "not a well-formed JWT");
+}
+
 TEST(rejects_unsupported_and_unsigned_tokens) {
   harness h;
   h.add(make_issuer("prod-eu", "https://oidc.prod-eu.example.internal")).trust_all();
@@ -324,7 +336,6 @@ TEST(rejects_algorithm_confusion) {
   options.private_key_pem = ec_key_pem;
 
   CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "no usable signing key");
-
 }
 
 TEST(accepts_ecdsa_tokens) {
@@ -366,7 +377,7 @@ TEST(rotates_signing_keys_without_restart) {
   const auto result = h.run(testutil::make_token(options));
   CHECK_EQ(result.identity, std::string("prod-eu:system:serviceaccount:prod:dnsbackend-service"));
   CHECK_EQ(h.refresh_calls, 1);
-  CHECK_EQ(h.load_calls, 2);
+  CHECK_EQ(h.load_calls, 1);
 }
 
 TEST(refresh_is_not_allowed_when_throttled) {
@@ -406,8 +417,7 @@ TEST(validates_kubernetes_claim_consistency) {
   auto inconsistent = testutil::token_options{};
   inconsistent.kube_namespace = "other";
 
-  CHECK_THROWS_WITH(h.run(testutil::make_token(inconsistent)),
-                    "token subject does not match the kubernetes.io claims");
+  CHECK_THROWS_WITH(h.run(testutil::make_token(inconsistent)), "token subject does not match the kubernetes.io claims");
 
   auto inconsistent_service_account = testutil::token_options{};
   inconsistent_service_account.kube_service_account = "other-service";

@@ -307,6 +307,9 @@ algorithm must match a key that the verifier accepts.
 **Server-side request forgery.** Request destinations come only from
 configuration. The token cannot add a URL. Redirects are disabled, and the
 protocol allowlist is `https`, `file`, and `http` only when explicitly enabled.
+An OIDC discovery document must name the configured issuer, and its `jwks_uri`
+must use `https` (or `http` with the explicit opt-in). A discovery document
+cannot point at a local file.
 
 **Refresh amplification.** The refresh slot is global across backends and lasts
 for `jwks_refresh_interval`. Random key IDs, invalid signatures, and a broken

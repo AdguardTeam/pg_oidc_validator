@@ -86,6 +86,11 @@ issuers must publish different `issuer` values. See
 - `file:///absolute/path` or `/absolute/path`: read from the local filesystem.
   Use this form for disconnected environments.
 
+When an entry has no `jwks_uri`, the module uses OIDC discovery. It requires the
+discovery document to name the configured issuer and to point to an `https://`
+JWKS URL (or `http://` when `allow_insecure_http` is on). A discovery document
+cannot point at a local file.
+
 The module never reads key URLs from the token. It does not follow `jku`,
 `x5u`, `jwk`, or HTTP redirects.
 
@@ -149,8 +154,10 @@ verification.
 
 Type: boolean. Default: `off`. Context: `SIGHUP`.
 
-Permit `http://` for OIDC discovery and JWKS retrieval. When the value is `off`,
-only `https://` and local files are accepted. Enable it only for an endpoint
+Permit `http://` for OIDC discovery and JWKS retrieval of the issuers in
+`pg_oidc_validator.issuers`. When the value is `off`, only `https://` and local
+files are accepted for those issuers. Single-issuer mode keeps its historical
+behavior and does not apply this setting. Enable it only for an endpoint
 that cannot serve HTTPS. A plain HTTP JWKS endpoint lets anyone who can change
 the network traffic supply signing keys, so the module must trust the path
 between the server and the endpoint.

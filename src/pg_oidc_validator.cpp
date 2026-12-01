@@ -10,6 +10,7 @@
 #include "issuer_config.hpp"
 #include "jwk.hpp"
 #include "jwks_store.hpp"
+#include "log_utils.hpp"
 #include "pg_utils.hpp"
 #include "picojson_include.hpp"
 #include "workload_auth.hpp"
@@ -84,8 +85,8 @@ extern "C" void _PG_init() {
       PGC_SIGHUP, 0, nullptr, nullptr, nullptr);
   DefineCustomStringVariable(
       "pg_oidc_validator.issuers", gettext_noop("JSON array of explicitly trusted OIDC issuers."),
-      gettext_noop("When set, the pg_hba `issuer` option selects one or more of these issuers (\"*\" trusts every "
-                   "configured issuer)."),
+      gettext_noop("When set, the pg_hba `issuer` option must be the issuer URL of one entry, and the rule trusts "
+                   "every entry that shares its profile."),
       &issuers_json, "", PGC_SIGHUP, 0, nullptr, nullptr, nullptr);
   DefineCustomIntVariable("pg_oidc_validator.jwks_cache_ttl",
                           gettext_noop("Seconds a JWKS may be used without a refresh."), nullptr,
@@ -133,7 +134,7 @@ std::string join_scopes(const scopes_t& scopes) {
       result += ", ";
     }
 
-    result += scope;
+    result += log_utils::sanitize(scope);
   }
 
   return result;

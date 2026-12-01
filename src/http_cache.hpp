@@ -26,8 +26,10 @@ namespace pg {
 // cannot silently reuse an unrelated payload.
 struct http_cache_entry {
   static constexpr size_t key_size_field = 1024;
-  static constexpr size_t source_size = 512;
-  static constexpr size_t payload_size = std::size_t{32} * 1024;
+  // Covers the longest configured JWKS URL.
+  static constexpr size_t source_size = 1152;
+  // Covers the largest response that http_options::max_response_bytes accepts.
+  static constexpr size_t payload_size = std::size_t{64} * 1024;
 
   std::array<char, key_size_field> key;
   std::array<char, source_size> source;

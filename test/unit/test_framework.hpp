@@ -47,56 +47,54 @@ inline int run_all() {
 
 }  // namespace testfw
 
-#define TEST(name)                                                     \
-  static void test_##name();                                           \
-  static ::testfw::registration register_##name(#name, test_##name);   \
+#define TEST(name)                                                   \
+  static void test_##name();                                         \
+  static ::testfw::registration register_##name(#name, test_##name); \
   static void test_##name()
 
-#define CHECK(condition)                                                                        \
-  do {                                                                                          \
-    if (!(condition)) {                                                                         \
-      throw ::testfw::failure(std::string(__FILE__) + ":" + std::to_string(__LINE__) +          \
-                              ": check failed: " #condition);                                   \
-    }                                                                                           \
+#define CHECK(condition)                                                                                               \
+  do {                                                                                                                 \
+    if (!(condition)) {                                                                                                \
+      throw ::testfw::failure(std::string(__FILE__) + ":" + std::to_string(__LINE__) + ": check failed: " #condition); \
+    }                                                                                                                  \
   } while (false)
 
-#define CHECK_EQ(actual, expected)                                                                        \
-  do {                                                                                                    \
-    const auto& actual_value = (actual);                                                                  \
-    const auto& expected_value = (expected);                                                              \
-    if (!(actual_value == expected_value)) {                                                              \
-      std::ostringstream message;                                                                         \
-      message << __FILE__ << ":" << __LINE__ << ": expected \"" << expected_value << "\", got \""        \
-              << actual_value << "\"";                                                                    \
-      throw ::testfw::failure(message.str());                                                             \
-    }                                                                                                     \
+#define CHECK_EQ(actual, expected)                                                                                \
+  do {                                                                                                            \
+    const auto& actual_value = (actual);                                                                          \
+    const auto& expected_value = (expected);                                                                      \
+    if (!(actual_value == expected_value)) {                                                                      \
+      std::ostringstream message;                                                                                 \
+      message << __FILE__ << ":" << __LINE__ << ": expected \"" << expected_value << "\", got \"" << actual_value \
+              << "\"";                                                                                            \
+      throw ::testfw::failure(message.str());                                                                     \
+    }                                                                                                             \
   } while (false)
 
-#define CHECK_THROWS_WITH(expression, substring)                                                            \
-  do {                                                                                                      \
-    bool caught = false;                                                                                    \
-    try {                                                                                                   \
-      (void)(expression);                                                                                   \
-    } catch (const std::exception& ex) {                                                                    \
-      caught = true;                                                                                        \
-      if (std::string(ex.what()).find(substring) == std::string::npos) {                                     \
-        throw ::testfw::failure(std::string(__FILE__) + ":" + std::to_string(__LINE__) +                     \
-                                ": exception message \"" + ex.what() + "\" does not contain \"" +            \
-                                substring + "\"");                                                          \
-      }                                                                                                     \
-    }                                                                                                       \
-    if (!caught) {                                                                                          \
-      throw ::testfw::failure(std::string(__FILE__) + ":" + std::to_string(__LINE__) +                       \
-                              ": expected an exception from " #expression);                                  \
-    }                                                                                                       \
+#define CHECK_THROWS_WITH(expression, substring)                                                                    \
+  do {                                                                                                              \
+    bool caught = false;                                                                                            \
+    try {                                                                                                           \
+      (void)(expression);                                                                                           \
+    } catch (const std::exception& ex) {                                                                            \
+      caught = true;                                                                                                \
+      if (std::string(ex.what()).find(substring) == std::string::npos) {                                            \
+        throw ::testfw::failure(std::string(__FILE__) + ":" + std::to_string(__LINE__) + ": exception message \"" + \
+                                ex.what() + "\" does not contain \"" + substring + "\"");                           \
+      }                                                                                                             \
+    }                                                                                                               \
+    if (!caught) {                                                                                                  \
+      throw ::testfw::failure(std::string(__FILE__) + ":" + std::to_string(__LINE__) +                              \
+                              ": expected an exception from " #expression);                                         \
+    }                                                                                                               \
   } while (false)
 
-#define CHECK_NOTHROW(expression)                                                     \
-  do {                                                                                \
-    try {                                                                             \
-      (void)(expression);                                                             \
-    } catch (const std::exception& ex) {                                              \
+#define CHECK_NOTHROW(expression)                                                      \
+  do {                                                                                 \
+    try {                                                                              \
+      (void)(expression);                                                              \
+    } catch (const std::exception& ex) {                                               \
       throw ::testfw::failure(std::string(__FILE__) + ":" + std::to_string(__LINE__) + \
                               ": unexpected exception: " + ex.what());                 \
-    }                                                                                 \
+    }                                                                                  \
   } while (false)

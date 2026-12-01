@@ -12,6 +12,7 @@ SOURCES = \
 	test_main.cpp \
 	test_issuer_config.cpp \
 	test_jwk_verify.cpp \
+	test_log_utils.cpp \
 	test_workload_auth.cpp \
 	../../src/issuer_config.cpp \
 	../../src/jwk_verify.cpp \

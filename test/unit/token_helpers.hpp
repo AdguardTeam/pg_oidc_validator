@@ -18,8 +18,7 @@ inline std::string base64url(const std::string& input) {
   size_t i = 0;
 
   while (i + 3 <= input.size()) {
-    const auto chunk = (static_cast<unsigned char>(input[i]) << 16) |
-                       (static_cast<unsigned char>(input[i + 1]) << 8) |
+    const auto chunk = (static_cast<unsigned char>(input[i]) << 16) | (static_cast<unsigned char>(input[i + 1]) << 8) |
                        static_cast<unsigned char>(input[i + 2]);
     result += alphabet[(chunk >> 18) & 0x3f];
     result += alphabet[(chunk >> 12) & 0x3f];
@@ -33,8 +32,7 @@ inline std::string base64url(const std::string& input) {
     result += alphabet[(chunk >> 18) & 0x3f];
     result += alphabet[(chunk >> 12) & 0x3f];
   } else if (i + 2 == input.size()) {
-    const auto chunk = (static_cast<unsigned char>(input[i]) << 16) |
-                       (static_cast<unsigned char>(input[i + 1]) << 8);
+    const auto chunk = (static_cast<unsigned char>(input[i]) << 16) | (static_cast<unsigned char>(input[i + 1]) << 8);
     result += alphabet[(chunk >> 18) & 0x3f];
     result += alphabet[(chunk >> 12) & 0x3f];
     result += alphabet[(chunk >> 6) & 0x3f];
@@ -81,7 +79,7 @@ struct token_options {
   std::string kube_namespace = "prod";
   std::string kube_service_account = "dnsbackend-service";
   bool string_audience = true;
-  std::string raw_header;  // overrides the generated header entirely
+  std::string raw_header;   // overrides the generated header entirely
   std::string raw_payload;  // overrides the generated payload entirely
 };
 
@@ -142,8 +140,8 @@ inline std::string make_token(const token_options& options) {
     header += "}";
   }
 
-  const std::string payload = options.raw_payload.empty() ? picojson::value(default_payload(options)).serialize()
-                                                          : options.raw_payload;
+  const std::string payload =
+      options.raw_payload.empty() ? picojson::value(default_payload(options)).serialize() : options.raw_payload;
 
   const std::string signing_input = base64url(header) + "." + base64url(payload);
 

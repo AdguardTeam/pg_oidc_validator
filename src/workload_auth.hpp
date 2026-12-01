@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,9 @@ struct workload_validation {
 };
 
 using signing_key_loader = std::function<std::vector<signing_key>(const issuer_config&)>;
-using signing_key_refresher = std::function<bool(const issuer_config&)>;
+// Returns the keys from a forced refresh, or nullopt when the refresh throttle
+// does not allow one right now.
+using signing_key_refresher = std::function<std::optional<std::vector<signing_key>>(const issuer_config&)>;
 
 // Validates a workload bearer token against explicitly trusted issuers and
 // returns the issuer-qualified identity. The unverified `iss` claim is used only

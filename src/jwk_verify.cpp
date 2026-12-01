@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "log_utils.hpp"
+
 namespace {
 
 std::string optional_string(const picojson::object& object, const char* field) {
@@ -63,7 +65,7 @@ void import_key(const picojson::object& object, const std::string& kid, const st
     key.crv = crv;
     key.pem = jwt::helper::create_public_key_from_ec_components(crv, x, y);
   } catch (const std::exception& ex) {
-    throw std::runtime_error("invalid JWK for kid \"" + kid + "\": " + ex.what());
+    throw std::runtime_error("invalid JWK for kid \"" + log_utils::sanitize(kid) + "\": " + ex.what());
   }
 }
 
@@ -120,7 +122,14 @@ std::vector<signing_key> parse_signing_keys(const picojson::value& jwks) {
     key.kid = kid;
     key.kty = kty;
     key.alg = optional_string(key_object, "alg");
-    import_key(key_object, kid, kty, key);
+
+    // A key that cannot be imported (for example an unsupported curve) must not
+    // discard the keys that can. Fail only when nothing usable is left.
+    try {
+      import_key(key_object, kid, kty, key);
+    } catch (const std::exception&) {
+      continue;
+    }
 
     keys.push_back(std::move(key));
   }

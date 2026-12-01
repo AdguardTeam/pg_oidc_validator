@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,8 +33,9 @@ namespace jwks_store {
 
 std::vector<signing_key> load(const issuer_config& issuer, const jwks_settings& settings);
 
-// Forces a fetch of the issuer's JWKS. Returns false when a refresh happened too
-// recently (or another backend is refreshing right now).
-bool refresh(const issuer_config& issuer, const jwks_settings& settings);
+// Forces a fetch of the issuer's JWKS and returns the fresh keys. Returns
+// nullopt when a refresh happened too recently, or another backend holds the
+// refresh slot.
+std::optional<std::vector<signing_key>> refresh(const issuer_config& issuer, const jwks_settings& settings);
 
 }  // namespace jwks_store

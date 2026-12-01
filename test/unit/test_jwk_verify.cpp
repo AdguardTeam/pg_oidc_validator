@@ -1,7 +1,6 @@
-#include "jwk_verify.hpp"
-
 #include <string>
 
+#include "jwk_verify.hpp"
 #include "test_framework.hpp"
 #include "token_helpers.hpp"
 
@@ -33,9 +32,9 @@ TEST(parses_jwks_fixtures) {
 }
 
 TEST(skips_keys_that_cannot_sign_tokens) {
-  CHECK_THROWS_WITH(parse_signing_keys(parse_json(
-                        R"JSON({"keys":[{"kty":"oct","kid":"symmetric","k":"c2VjcmV0"}]})JSON")),
-                    "no usable signing keys");
+  CHECK_THROWS_WITH(
+      parse_signing_keys(parse_json(R"JSON({"keys":[{"kty":"oct","kid":"symmetric","k":"c2VjcmV0"}]})JSON")),
+      "no usable signing keys");
   CHECK_THROWS_WITH(parse_signing_keys(parse_json(
                         R"JSON({"keys":[{"kty":"RSA","kid":"enc","use":"enc","n":"AQAB","e":"AQAB"}]})JSON")),
                     "no usable signing keys");
@@ -48,9 +47,9 @@ TEST(rejects_malformed_jwks_documents) {
   CHECK_THROWS_WITH(parse_signing_keys(parse_json("[]")), "not a JSON object");
   CHECK_THROWS_WITH(parse_signing_keys(parse_json(R"JSON({"keys":{}})JSON")), "does not contain a \"keys\" array");
   CHECK_THROWS_WITH(parse_signing_keys(parse_json(R"JSON({"keys":[{"kty":"RSA","kid":"broken"}]})JSON")),
-                    "missing required field \"n\"");
+                    "no usable signing keys");
   CHECK_THROWS_WITH(parse_signing_keys(parse_json(R"JSON({"keys":[{"kty":"EC","kid":"broken","crv":"P-256"}]})JSON")),
-                    "missing required field \"x\"");
+                    "no usable signing keys");
 }
 
 TEST(knows_supported_algorithms) {
