@@ -183,12 +183,14 @@ class http_cache {
       const time_t fresh_until = now + std::max(fresh_seconds, 0);
       const time_t usable_until = fresh_until + std::max(stale_seconds, 0);
 
-      auto [entry_ref, _] = cache_->find_or_insert(key.c_str());
+      auto [entry_ref, inserted] = cache_->find_or_insert(key.c_str());
 
       // Two fetches can overlap when the refresh slot expires before a slow
       // request finishes. The response of the request that started later must
-      // win, so that an older key set cannot replace a newer one.
-      if (std::string_view(entry_ref->source.data()) == source && entry_ref->request_started_at > started) {
+      // win, so that an older key set cannot replace a newer one. A new entry
+      // has uninitialized storage, so only an existing entry can be compared.
+      if (!inserted && std::string_view(entry_ref->source.data()) == source &&
+          entry_ref->request_started_at > started) {
         elog(DEBUG1, "Ignoring a response that started before the cached one: %s", key.c_str());
         return false;
       }

@@ -135,19 +135,24 @@ volumes:
             expirationSeconds: 3600
 ```
 
-Read the token and connect with a client that supplies it:
+Read the token and connect with a client that supplies it. `psql` starts the
+interactive device flow and cannot inject a pre-issued token, so use a client
+that installs the `PQAUTHDATA_OAUTH_BEARER_TOKEN` hook. This repository
+contains a small example client:
 
 ```bash
+# Build the example token-hook client in the repository.
+make USE_PGXS=1 oauth_conn_test
+
 TOKEN=$(cat /var/run/secrets/tokens/token)
-psql "host=postgres.example.internal dbname=app user=dnsbackend_prod sslmode=disable oauth_issuer=https://oidc.prod-eu.example.internal oauth_client_id=ignored" \
-  -c 'SELECT current_user, system_user'
+./oauth_conn_test \
+  "host=postgres.example.internal dbname=app user=dnsbackend_prod sslmode=disable oauth_issuer=https://oidc.prod-eu.example.internal oauth_client_id=ignored" \
+  'SELECT current_user, system_user' "$TOKEN"
 ```
 
 `libpq` requires `oauth_issuer` and `oauth_client_id` before it calls the
 application token hook. PgBouncer sends the token itself and does not need these
-parameters. A client that supplies a pre-issued token installs the
-`PQAUTHDATA_OAUTH_BEARER_TOKEN` hook; see `src/oauth_conn_test.cpp` in this
-repository for a small example.
+parameters. See `src/oauth_conn_test.cpp` for the hook implementation.
 
 The expected result:
 

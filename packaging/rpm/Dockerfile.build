@@ -13,6 +13,10 @@ RUN if [ -f /etc/oracle-release ]; then \
 
 RUN dnf install -y \
     https://download.postgresql.org/pub/repos/yum/reporpms/EL-$(rpm -E %{rhel})-x86_64/pgdg-redhat-repo-latest.noarch.rpm && \
+    # Oracle Linux 9 does not define the dnf variable $releasever_minor. The
+    # pgdg-common baseurl becomes rhel-9.-x86_64, which does not exist.
+    sed -i 's|rhel-\$releasever_major\.\$releasever_minor-|rhel-$releasever_major-|g' \
+        /etc/yum.repos.d/pgdg-redhat-all.repo && \
     dnf -qy module disable postgresql && \
     dnf install -y postgresql18-devel postgresql18-server
 
@@ -36,6 +40,7 @@ COPY . /build/
 RUN mkdir -p /root/rpmbuild/SOURCES && \
     tar --exclude='.git' --exclude='./packaging' --exclude='./test' \
         -czf /root/rpmbuild/SOURCES/pg_oidc_validator-0.3.tar.gz \
+        --transform='s,^\./,,' \
         --transform='s,^,pg_oidc_validator-0.3/,' .
 
 RUN cp packaging/rpm/pg_oidc_validator.spec /root/rpmbuild/SPECS/

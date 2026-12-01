@@ -98,6 +98,8 @@ jobs:
     name: Test
     runs-on: ubuntu-24.04
     needs: [pgxs-build]
+    env:
+      KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.8.2
 
     steps:
     - name: Checkout code
