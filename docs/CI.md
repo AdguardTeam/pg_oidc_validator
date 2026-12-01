@@ -63,7 +63,7 @@ support for other CloudNativePG variants.
 | `sanitizers` | Unit tests pass under AddressSanitizer and the full integration suite passes under UndefinedBehaviorSanitizer |
 | `validate / integration` | The packaged archive authenticates in a native PostgreSQL 18 server |
 | `validate / cnpg-image` | The packaged archive loads and authenticates in the pinned CNPG image |
-| `upstream-build` | The upstream contrib Make and Meson builds still work |
+| `upstream-build` | The upstream contrib Make and Meson builds still work. clang-tidy reports findings without blocking, because the upstream tree has existing style findings. |
 | `upstream-e2e` | The upstream Keycloak device-flow test still works with a browser |
 | `rpm-build` | The RPM packaging still builds |
 
@@ -116,7 +116,8 @@ Configure branch protection to require:
 - `Validate artifacts`
 
 The RPM and upstream build workflows provide extra coverage and can be
-required after they have a stable history.
+required after they have a stable history. The Oracle Linux 9 RPM build is
+advisory because the PGDG EL9 repository is intermittently unavailable.
 
 ## Reproduce a build locally
 
