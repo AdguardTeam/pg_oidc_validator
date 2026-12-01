@@ -31,6 +31,11 @@ struct wait_outcome {
   wait_result result = wait_result::stop;
   std::optional<pg::cached_payload> payload;
 };
+
+struct fetch_result {
+  std::string body;
+  std::int64_t request_started_at;
+};
 constexpr long max_wait_seconds = 5;
 constexpr long microseconds_per_second = long{1000} * 1000;
 constexpr long microseconds_per_millisecond = 1000;
@@ -106,26 +111,28 @@ class store {
     }
 
     const std::string url = issuer_info_url(issuer_.issuer);
-    const std::string body = fetch_json_cached(discovery_key_, url, discovery_slot_, "OIDC discovery document");
+    const fetch_result fetched = fetch_json_cached(discovery_key_, url, discovery_slot_, "OIDC discovery document");
 
     try {
-      return extract_jwks_uri(parse_json_or_throw(body, "OIDC discovery document"), issuer_,
+      return extract_jwks_uri(parse_json_or_throw(fetched.body, "OIDC discovery document"), issuer_,
                               settings_.http.allow_insecure_http);
     } catch (const std::exception&) {
-      cache_->invalidate(discovery_key_, url, pg::request_start_micros());
+      cache_->invalidate(discovery_key_, url, fetched.request_started_at);
       throw;
     }
   }
 
   std::vector<signing_key> load() {
     const std::string uri = resolve_jwks_uri();
-    const std::string body = fetch_json_cached(jwks_key_, uri, jwks_slot_, "JWKS");
+    const fetch_result fetched = fetch_json_cached(jwks_key_, uri, jwks_slot_, "JWKS");
 
     try {
-      return parse_signing_keys(parse_json_or_throw(body, "JWKS document"));
+      return parse_signing_keys(parse_json_or_throw(fetched.body, "JWKS document"));
     } catch (const std::exception&) {
-      // Do not keep serving a body that cannot be parsed.
-      cache_->invalidate(jwks_key_, uri, pg::request_start_micros());
+      // Do not keep serving a body that cannot be parsed. Invalidate with the
+      // original fetch token, not the current time, so a concurrent newer
+      // response is not rejected as older.
+      cache_->invalidate(jwks_key_, uri, fetched.request_started_at);
       throw;
     }
   }
@@ -170,8 +177,8 @@ class store {
   }
 
  private:
-  std::string fetch_json_cached(const std::string& key, const std::string& url, const std::string& slot,
-                                const char* what) {
+  fetch_result fetch_json_cached(const std::string& key, const std::string& url, const std::string& slot,
+                                 const char* what) {
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::seconds(std::min(settings_.http.request_timeout_seconds, max_wait_seconds));
 
@@ -180,7 +187,7 @@ class store {
 
       if (cached.has_value() && cached->fresh) {
         elog(DEBUG1, "Using cached %s for issuer \"%s\"", what, issuer_.name.c_str());
-        return cached->payload;
+        return {.body = cached->payload, .request_started_at = cached->request_started_at};
       }
 
       const auto acquired = cache_->try_acquire_refresh_slot(slot, settings_.refresh_interval_seconds);
@@ -204,7 +211,7 @@ class store {
             elog(DEBUG1, "%s for issuer \"%s\" was not cached", what, issuer_.name.c_str());
           }
 
-          return response.body;
+          return {.body = response.body, .request_started_at = started};
         } catch (const std::exception& ex) {
           // The request can take up to http_timeout seconds. Read the cache again:
           // the previously examined copy may be past usable_until by now.
@@ -213,7 +220,7 @@ class store {
           if (fallback.has_value()) {
             elog(COMMERROR, "Failed to refresh %s for issuer \"%s\", using cached copy: %s", what, issuer_.name.c_str(),
                  ex.what());
-            return *fallback;
+            return {.body = fallback->payload, .request_started_at = fallback->request_started_at};
           }
 
           throw std::runtime_error(std::string("failed to fetch ") + what + " for issuer \"" + issuer_.name +
@@ -224,7 +231,7 @@ class store {
       const auto stale = reuse_usable_cache(key, url, what);
 
       if (stale.has_value()) {
-        return *stale;
+        return {.body = stale->payload, .request_started_at = stale->request_started_at};
       }
 
       // Another backend is fetching. Wait for it to publish, and retry when it
@@ -234,7 +241,7 @@ class store {
       const auto outcome = wait_for_payload(key, url, slot, what, deadline);
 
       if (outcome.result == wait_result::payload) {
-        return outcome.payload->payload;
+        return {.body = outcome.payload->payload, .request_started_at = outcome.payload->request_started_at};
       }
 
       if (outcome.result != wait_result::retry) {
@@ -246,8 +253,8 @@ class store {
                              "\" and a concurrent refresh did not complete in time");
   }
 
-  [[nodiscard]] std::optional<std::string> reuse_usable_cache(const std::string& key, const std::string& url,
-                                                              const char* what) const {
+  [[nodiscard]] std::optional<pg::cached_payload> reuse_usable_cache(const std::string& key, const std::string& url,
+                                                                     const char* what) const {
     const auto entry = cache_->lookup(key, url);
 
     if (!entry.has_value()) {
@@ -255,7 +262,7 @@ class store {
     }
 
     elog(DEBUG1, "Using stale cached %s for issuer \"%s\"", what, issuer_.name.c_str());
-    return entry->payload;
+    return entry;
   }
 
   [[nodiscard]] wait_outcome wait_for_payload(const std::string& key, const std::string& url, const std::string& slot,

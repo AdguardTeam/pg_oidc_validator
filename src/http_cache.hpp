@@ -70,6 +70,7 @@ inline const size_t http_cache_entry::entry_size = sizeof(http_cache_entry);
 struct cached_payload {
   std::string payload;
   bool fresh;
+  std::int64_t request_started_at;
 };
 
 class http_cache {
@@ -154,7 +155,8 @@ class http_cache {
       }
 
       return cached_payload{.payload = std::string(entry_ref->get()->payload.data()),
-                            .fresh = now < entry_ref->get()->fresh_until};
+                            .fresh = now < entry_ref->get()->fresh_until,
+                            .request_started_at = entry_ref->get()->request_started_at};
     });
   }
 
