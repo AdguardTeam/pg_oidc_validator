@@ -46,7 +46,7 @@ done
 test -f "$artifact"
 artifact=$(cd "$(dirname "$artifact")" && pwd)/$(basename "$artifact")
 oauth_client=${oauth_client:-$root/oauth_conn_test}
-test -x "$oauth_client" || {
+test -f "$oauth_client" || {
     echo "--oauth-client must point to the oauth_conn_test helper" >&2
     exit 2
 }
