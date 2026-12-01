@@ -15,7 +15,7 @@
 #include "workload_auth.hpp"
 
 constexpr const char* module_name = "pg_oidc_validator";
-constexpr const char* module_version = "1.2.0";
+constexpr const char* module_version = "1.1.0";
 
 namespace defaults {
 

@@ -1,0 +1,85 @@
+name: Workload identity tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout pg_oidc_validator
+      uses: actions/checkout@v7
+      with:
+        submodules: true
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential libssl-dev
+
+    - name: Build and run unit tests
+      run: make -C test/unit check
+
+  integration:
+    name: PostgreSQL 18 integration
+    runs-on: ubuntu-24.04
+    env:
+      PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
+
+    steps:
+    - name: Checkout pg_oidc_validator
+      uses: actions/checkout@v7
+      with:
+        submodules: true
+
+    - name: Install PostgreSQL 18
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y curl ca-certificates gnupg
+        sudo install -d /usr/share/postgresql-common/pgdg
+        curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+          | sudo gpg --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+        echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" \
+          | sudo tee /etc/apt/sources.list.d/pgdg.list
+        sudo apt-get update
+        sudo apt-get install -y \
+          postgresql-18 \
+          postgresql-server-dev-18 \
+          libpq-dev \
+          libpq-oauth \
+          libcurl4-openssl-dev \
+          libkrb5-dev \
+          libssl-dev \
+          python3 \
+          openssl \
+          build-essential
+
+    - name: Build and install the module
+      run: |
+        make -j"$(nproc)" USE_PGXS=1
+        sudo make USE_PGXS=1 install
+        make USE_PGXS=1 oauth_conn_test
+
+    - name: Run integration tests
+      run: test/integration/run.sh --skip-build
+
+    - name: Upload logs on failure
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: workload-identity-test-logs
+        path: |
+          /tmp/pg-oidc-it.*/postgres.log
+          /tmp/pg-oidc-it.*/provider.log
+          /tmp/pg-oidc-it.*/postgresql.conf
+          /tmp/pg-oidc-it.*/pgdata/pg_hba.conf
+          /tmp/pg-oidc-it.*/pgdata/pg_ident.conf
+        if-no-files-found: ignore

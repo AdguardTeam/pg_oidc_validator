@@ -1,0 +1,39 @@
+# Example CloudNativePG cluster with workload identity authentication.
+#
+# Replace the image name, the issuer URLs, the JWKS URLs, the audiences and the
+# address ranges with the values of your deployment before you apply this file.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: workloads
+spec:
+  instances: 3
+  imageName: registry.example.com/postgres-oidc:18
+  postgresql:
+    parameters:
+      oauth_validator_libraries: pg_oidc_validator
+      # One line. Clusters that share a profile are trusted by the same rule.
+      "pg_oidc_validator.issuers": '[{"name":"prod-eu","profile":"workloads","issuer":"https://oidc.prod-eu.example.internal","jwks_uri":"https://oidc.prod-eu.example.internal/openid/v1/jwks","audiences":["agrd-postgres"],"kubernetes":true},{"name":"prod-us","profile":"workloads","issuer":"https://oidc.prod-us.example.internal","jwks_uri":"https://oidc.prod-us.example.internal/openid/v1/jwks","audiences":["agrd-postgres"],"kubernetes":true},{"name":"dev","profile":"dev","issuer":"https://oidc.dev.example.internal","jwks_uri":"https://oidc.dev.example.internal/openid/v1/jwks","audiences":["agrd-postgres"],"kubernetes":true}]'
+      "pg_oidc_validator.ca_bundle": /etc/pg-oidc/internal-ca.pem
+      "pg_oidc_validator.jwks_cache_ttl": "600"
+      "pg_oidc_validator.jwks_max_stale": "3600"
+      "pg_oidc_validator.jwks_refresh_interval": "30"
+      "pg_oidc_validator.http_timeout": "10"
+      "pg_oidc_validator.clock_skew": "30"
+      "pg_oidc_validator.allow_insecure_http": "off"
+    pg_hba:
+      # Production workloads from two clusters; they share the "workloads"
+      # profile. The issuer value is the URL of one entry in that profile.
+      - hostnossl all all 10.0.0.0/8 oauth issuer=https://oidc.prod-eu.example.internal scope="" map=workloads
+      # Development workloads from one cluster.
+      - hostnossl all all 10.1.0.0/8 oauth issuer=https://oidc.dev.example.internal scope="" map=workloads
+  managed:
+    roles:
+      - name: dnsbackend_prod
+        ensure: present
+        login: true
+      - name: dnsbackend_dev
+        ensure: present
+        login: true
+  storage:
+    size: 10Gi

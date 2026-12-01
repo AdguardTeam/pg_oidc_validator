@@ -49,8 +49,9 @@ class http_client {
   http_client(const http_client&) = delete;
   http_client& operator=(const http_client&) = delete;
 
-  http_client(http_client&&) = default;
-  http_client& operator=(http_client&&) = default;
+  // The handle is owned by this object; moving would leave two owners.
+  http_client(http_client&&) = delete;
+  http_client& operator=(http_client&&) = delete;
 
   // Cached GET used by the single-issuer discovery path. Caching honors the
   // origin's Cache-Control: max-age and the shared-memory cache.

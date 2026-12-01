@@ -13,6 +13,7 @@ extern "C" {
 #include <ctime>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "dshash_wrapper.hpp"
 #include "pg_utils.hpp"
@@ -131,7 +132,7 @@ class http_cache {
       }
 
       // A payload fetched from a different URL must never be reused.
-      if (std::strncmp(entry_ref->get()->source.data(), source.c_str(), max_source_len) != 0) {
+      if (std::string_view(entry_ref->get()->source.data()) != source) {
         return std::nullopt;
       }
 
