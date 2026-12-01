@@ -174,7 +174,7 @@ bool assign_authn_id(ValidatorModuleResult* res, const std::string& identity) {
   try {
     res->authn_id = pg::pg_try([&]() { return pstrdup(identity.c_str()); });
   } catch (const pg::postgres_exception& ex) {
-    elog(COMMERROR, "OAuth validation failed: could not allocate identity: %s", log_utils::sanitize(ex.what()).c_str());
+    elog(COMMERROR, "OAuth validation failed: could not allocate identity: %s", log_utils::sanitize_message(ex.what(), 512).c_str());
     return false;
   }
 
@@ -318,7 +318,7 @@ bool validate_token(const ValidatorModuleState* state, const char* token, const 
   try {
     pg::pg_try([&]() { pg::http_cache::get_instance().attach(); });
   } catch (const pg::postgres_exception& ex) {
-    elog(COMMERROR, "Failed to attach to HTTP cache: %s", log_utils::sanitize(ex.what()).c_str());
+    elog(COMMERROR, "Failed to attach to HTTP cache: %s", log_utils::sanitize_message(ex.what(), 512).c_str());
   }
 
   // Validator delegation would let a valid token assume any role, because this
@@ -334,7 +334,7 @@ bool validate_token(const ValidatorModuleState* state, const char* token, const 
 
   return validate_legacy_token(token, res);
 } catch (const std::exception& ex) {
-  const std::string message = log_utils::sanitize(ex.what(), 512);
+  const std::string message = log_utils::sanitize_message(ex.what(), 512);
   elog(COMMERROR, "OAuth validation failed: %s", message.c_str());
   return false;
 } catch (...) {

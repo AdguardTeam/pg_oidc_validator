@@ -19,3 +19,10 @@ TEST(escapes_control_and_non_printable_characters) {
 }
 
 TEST(handles_empty_values) { CHECK_EQ(log_utils::sanitize(""), std::string("")); }
+
+TEST(keeps_spaces_in_complete_messages) {
+  CHECK_EQ(log_utils::sanitize_message("token is not trusted"), std::string("token is not trusted"));
+  CHECK_EQ(log_utils::sanitize_message("evil\n2026-01-01 LOG: forged"), std::string("evil?2026-01-01 LOG: forged"));
+  CHECK_EQ(log_utils::sanitize_message(std::string(500, 'a')), std::string(128, 'a') + "...");
+  CHECK_EQ(log_utils::sanitize_message(""), std::string(""));
+}
