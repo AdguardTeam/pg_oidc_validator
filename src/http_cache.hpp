@@ -78,18 +78,22 @@ class http_cache {
         return std::nullopt;
       }
 
-      auto entry_ref = cache_->find(url.c_str(), false);
+      {
+        auto entry_ref = cache_->find(url.c_str(), false);
 
-      if (!entry_ref.has_value()) {
-        return std::nullopt;
+        if (!entry_ref.has_value()) {
+          return std::nullopt;
+        }
+
+        if (!entry_ref->get()->is_expired()) {
+          return std::string(entry_ref->get()->json_response.data());
+        }
       }
 
-      if (entry_ref->get()->is_expired()) {
-        cache_->erase(url.c_str());
-        return std::nullopt;
-      }
-
-      return std::string(entry_ref->get()->json_response.data());
+      // The entry reference above holds the dshash partition lock. Remove the
+      // expired entry only after that lock is released.
+      cache_->erase(url.c_str());
+      return std::nullopt;
     });
   }
 

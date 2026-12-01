@@ -40,7 +40,9 @@ std::size_t http_client::header_callback(char* buffer, std::size_t size, std::si
   auto* client = static_cast<http_client*>(userdata);
 
   std::string_view header(buffer, nitems);
-  client->last_max_age_ = parse_cache_control(header);
+  if (const auto max_age = parse_cache_control(header)) {
+    client->last_max_age_ = max_age;
+  }
 
   return nitems;
 }
