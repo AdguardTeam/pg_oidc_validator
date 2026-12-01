@@ -93,9 +93,12 @@ module TestHelpers
 
     run_command(cmd)
 
-    wait_for(timeout: 60, message: "Keycloak to start") do
+    wait_for(timeout: 120, message: "Keycloak to start") do
       run_command("curl -k -s #{KEYCLOAK_URL}/.well-known/openid-configuration", allow_failure: true)[2].success?
     end
+  rescue StandardError
+    logs = `#{container_runtime} ps -q --filter 'ancestor=#{KEYCLOAK_IMAGE}' | xargs -r #{container_runtime} logs --tail 40`
+    raise "Keycloak did not become ready. Container log:\n#{logs}"
   end
 
   def cleanup_keycloak

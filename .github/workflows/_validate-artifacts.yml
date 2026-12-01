@@ -108,11 +108,11 @@ jobs:
           cp test/cnpg/run-in-container.sh "$work/"
           chmod +x "$work/oauth_conn_test" "$work/run-in-container.sh"
           chmod -R a+rX "$work"
-          nohup python3 -m http.server 8080 --bind 127.0.0.1 --directory "$work/releases" \
+          nohup python3 -m http.server 8080 --bind 127.0.0.1 --directory "$work" \
             >"$work/http.log" 2>&1 &
           echo "$!" >"$work/http.pid"
           for _ in $(seq 1 30); do
-            curl -fsS "http://127.0.0.1:8080/download/v${{ inputs.version }}/SHA256SUMS" >/dev/null && exit 0
+            curl -fsS "http://127.0.0.1:8080/releases/download/v${{ inputs.version }}/SHA256SUMS" >/dev/null && exit 0
             sleep 1
           done
           cat "$work/http.log" >&2
