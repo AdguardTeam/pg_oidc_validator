@@ -8,7 +8,7 @@
 # Usage:
 #   verify-extension.sh --rootfs <dir> --version <ver> --pg-major <n>
 #       --arch <amd64|arm64> [--artifact <tar.gz>] [--expect-system auto|yes|no]
-#       [--distribution <bookworm>]
+#       [--distribution <trixie>]
 set -euo pipefail
 
 rootfs=""

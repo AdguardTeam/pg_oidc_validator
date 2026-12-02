@@ -86,8 +86,8 @@ case ",${needed}," in
 esac
 glibc_max=$(printf '%s\n' "$glibc_min" | grep -E '^[0-9]+\.[0-9]+$' || true)
 [ -n "$glibc_max" ] || fail "could not determine the glibc symbol floor"
-awk -v have="$glibc_max" -v limit="2.36" 'BEGIN { exit !(have <= limit) }' ||
-    fail "library requires glibc ${glibc_max}, target ABI is glibc 2.36"
+awk -v have="$glibc_max" -v limit="2.41" 'BEGIN { exit !(have <= limit) }' ||
+    fail "library requires glibc ${glibc_max}, target ABI is glibc 2.41"
 [ "$size_bytes" -lt $((2 * 1024 * 1024)) ] || fail "library is ${size_bytes} bytes, limit is 2 MiB"
 
 for symbol in Pg_magic_func _PG_init _PG_oauth_validator_module_init; do

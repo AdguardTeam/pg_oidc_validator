@@ -27,13 +27,13 @@ branch build therefore use the same environment and the same tests.
 
 | PostgreSQL | Architecture | Runner | Build userspace |
 | --- | --- | --- | --- |
-| 18 | `amd64` | `ubuntu-24.04` | Debian 12 bookworm container |
-| 18 | `arm64` | `ubuntu-24.04-arm` | Debian 12 bookworm container |
+| 18 | `amd64` | `ubuntu-24.04` | Debian 13 trixie container |
+| 18 | `arm64` | `ubuntu-24.04-arm` | Debian 13 trixie container |
 
 The runner architecture and the artifact architecture are the same. The
-build runs inside the pinned `debian:bookworm` image from
+build runs inside the pinned `debian:trixie` image from
 `ci/builder.Dockerfile`, not on the Ubuntu runner userspace. This keeps the
-glibc symbol floor at the CloudNativePG bookworm baseline.
+glibc symbol floor at the CloudNativePG trixie baseline.
 
 To add a PostgreSQL major, add rows to the matrix in
 `_build-binaries.yml` and `_validate-artifacts.yml`. The artifact name
@@ -149,7 +149,7 @@ ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
 mkdir -p dist
 docker run --rm -v "$PWD:/src" -v "$PWD/dist:/out" \
   -e VERSION -e OUT_DIR=/out -e TARGET_ARCH="$ARCH" -e PG_MAJOR=18 \
-  -e BUILD_IMAGE=debian:bookworm \
+  -e BUILD_IMAGE=debian:trixie \
   pg-oidc-builder:18 /src/ci/build.sh
 
 ci/verify-artifact.sh \

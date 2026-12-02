@@ -190,7 +190,7 @@ jobs:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           set -euo pipefail
-          distribution=$(ci/cnpg-image.sh standard-bookworm distribution)
+          distribution=$(ci/cnpg-image.sh standard-trixie distribution)
           for arch in amd64 arm64; do
             tar -xzf "dist/rootfs-linux-${arch}.tar.gz" -C dist/extension
             artifact="dist/pg_oidc_validator-v${VERSION}-pg${PG_MAJOR}-linux-${arch}.tar.gz"
@@ -230,7 +230,7 @@ jobs:
           IMAGE: ghcr.io/adguardteam/pg_oidc_validator
         run: |
           set -euo pipefail
-          distribution=$(ci/cnpg-image.sh standard-bookworm distribution)
+          distribution=$(ci/cnpg-image.sh standard-trixie distribution)
           value_of() { sed -n "s/^$2=//p" "$1" | head -1; }
           cnpg_image=$(value_of dist/extension/metadata-linux-amd64.env CNPG_IMAGE)
           amd64_binary_sha=$(value_of dist/extension/metadata-linux-amd64.env BINARY_SHA256)
@@ -300,7 +300,7 @@ jobs:
           IMAGE: ghcr.io/adguardteam/pg_oidc_validator
         run: |
           set -euo pipefail
-          distribution=$(ci/cnpg-image.sh standard-bookworm distribution)
+          distribution=$(ci/cnpg-image.sh standard-trixie distribution)
           reference="${IMAGE}:${PG_MAJOR}-${distribution}-v${VERSION}"
 
           docker buildx imagetools inspect --raw "$reference" >image-index.json

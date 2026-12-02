@@ -52,7 +52,7 @@ scripts.
 | `postgres.major` | PostgreSQL major version |
 | `postgres.build_version` | Full `pg_config --version` string used for the build |
 | `build.architecture` | `amd64` or `arm64` |
-| `build.distribution` | Build userspace, for example `debian-12-bookworm` |
+| `build.distribution` | Build userspace, for example `debian-13-trixie` |
 | `build.image` | Base image reference and digest used for the build |
 | `build.compiler` | Compiler version |
 | `build.cxx_standard` | C++ standard used by the build |
@@ -119,12 +119,12 @@ version string.
 Each release also publishes a multi-architecture OCI image:
 
 ```text
-ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v<version>
-ghcr.io/adguardteam/pg_oidc_validator:18-bookworm
+ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v<version>
+ghcr.io/adguardteam/pg_oidc_validator:18-trixie
 ```
 
 The versioned tag is immutable. The rolling tag points at the newest
-PostgreSQL 18 bookworm release. The image contains the same
+PostgreSQL 18 trixie release. The image contains the same
 `lib/pg_oidc_validator.so` as the archive for the same architecture.
 
 Image layout:
@@ -167,7 +167,7 @@ The release pipeline validates the packaged archive in these images:
 
 | Image | Digest | Userspace | PostgreSQL |
 | --- | --- | --- | --- |
-| `ghcr.io/cloudnative-pg/postgresql:18.7-standard-bookworm` | `sha256:16127a86b16cfb45269aec7c1be34e4d29d347ef505745941aabb2767879b25a` | Debian 12 | 18.7 |
+| `ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie` | `sha256:642f8994614f9cd395c59d29092d2c4b6e8d36694b27c76f16a3a5fecfb0343d` | Debian 13 | 18.7 |
 
 Other CloudNativePG 18 variants (`minimal`, `system`, `trixie`) are not
 tested. Do not claim support for them before running the validation job

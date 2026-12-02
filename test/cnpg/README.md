@@ -71,15 +71,15 @@ work=$PWD/test-work
 ci/package-extension.sh \
   --artifact "dist/pg_oidc_validator-v${version}-pg18-linux-${arch}.tar.gz" \
   --version "$version" --pg-major 18 --arch "$arch" \
-  --cnpg-image "$(ci/cnpg-image.sh standard-bookworm image)" \
-  --distribution bookworm --builder-image pg-oidc-builder:pg18 \
+  --cnpg-image "$(ci/cnpg-image.sh standard-trixie image)" \
+  --distribution trixie --builder-image pg-oidc-builder:pg18 \
   --out dist/extension
 
 docker buildx build --load --platform "linux/$arch" \
   --build-arg VERSION="$version" \
   --build-arg TARGETARCH="$arch" \
   --build-arg REVISION="$(git rev-parse HEAD)" \
-  --build-arg CNPG_IMAGE="$(ci/cnpg-image.sh standard-bookworm image)" \
+  --build-arg CNPG_IMAGE="$(ci/cnpg-image.sh standard-trixie image)" \
   -f ci/extension.Dockerfile \
   -t pg-oidc-extension:test dist/extension
 
@@ -91,7 +91,7 @@ chmod +x "$work/oauth_conn_test" "$work/in-container-extension.sh"
 
 test/cnpg/run-extension-image.sh \
   --image pg-oidc-extension:test \
-  --cnpg-image "$(ci/cnpg-image.sh standard-bookworm image)" \
+  --cnpg-image "$(ci/cnpg-image.sh standard-trixie image)" \
   --work "$work" \
   --version "$version" \
   --artifact "dist/pg_oidc_validator-v${version}-pg18-linux-${arch}.tar.gz" \

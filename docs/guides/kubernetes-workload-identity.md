@@ -207,12 +207,12 @@ kind: Cluster
 metadata:
   name: workloads
 spec:
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-bookworm
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
   postgresql:
     extensions:
       - name: oidc-validator
         image:
-          reference: ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v1.1.0-adg.1
+          reference: ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.2
         ld_library_path:
           - system
     parameters:

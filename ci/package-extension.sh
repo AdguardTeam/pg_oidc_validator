@@ -9,7 +9,7 @@
 # Usage:
 #   package-extension.sh --artifact <tar.gz> --version <ver> --pg-major <n>
 #       --arch <amd64|arm64> --cnpg-image <ref> --builder-image <ref>
-#       --distribution <bookworm> --out <dir>
+#       --distribution <trixie> --out <dir>
 #       [--source-commit <sha>] [--platform <linux/arch>] [--skip-collect-libs]
 set -euo pipefail
 
@@ -21,7 +21,7 @@ pg_major=""
 arch=""
 cnpg_image=""
 builder_image=""
-distribution="bookworm"
+distribution="trixie"
 out=""
 source_commit=""
 platform=""

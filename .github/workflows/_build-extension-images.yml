@@ -77,8 +77,8 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          cnpg_image=$(ci/cnpg-image.sh standard-bookworm image)
-          distribution=$(ci/cnpg-image.sh standard-bookworm distribution)
+          cnpg_image=$(ci/cnpg-image.sh standard-trixie image)
+          distribution=$(ci/cnpg-image.sh standard-trixie distribution)
           artifact=$(ls dist/pg_oidc_validator-v*-pg"${PG_MAJOR}"-linux-"${ARCH}".tar.gz)
           ci/package-extension.sh \
             --artifact "$artifact" \
@@ -103,7 +103,7 @@ jobs:
             --version "$VERSION" \
             --pg-major "$PG_MAJOR" \
             --arch "$ARCH" \
-            --distribution "$(ci/cnpg-image.sh standard-bookworm distribution)" \
+            --distribution "$(ci/cnpg-image.sh standard-trixie distribution)" \
             --artifact "$artifact"
 
       - name: Build the OCI extension image
@@ -158,7 +158,7 @@ jobs:
           artifact=$(ls dist/pg_oidc_validator-v*-pg"${PG_MAJOR}"-linux-"${ARCH}".tar.gz)
           test/cnpg/run-extension-image.sh \
             --image pg-oidc-extension:test \
-            --cnpg-image "$(ci/cnpg-image.sh standard-bookworm image)" \
+            --cnpg-image "$(ci/cnpg-image.sh standard-trixie image)" \
             --work "$RUNNER_TEMP/extension-test" \
             --version "${{ inputs.version }}" \
             --artifact "$artifact" \

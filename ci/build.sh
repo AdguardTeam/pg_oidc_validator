@@ -12,9 +12,9 @@
 #   TARGET_ARCH         default dpkg --print-architecture
 #   SOURCE_COMMIT       default git HEAD
 #   SOURCE_DATE_EPOCH   default commit timestamp
-#   BUILD_DISTRIBUTION  default debian-12-bookworm
+#   BUILD_DISTRIBUTION  default debian-13-trixie
 #   BUILD_IMAGE         base image reference, default "unknown"
-#   MAX_GLIBC           default 2.36
+#   MAX_GLIBC           default 2.41
 set -euo pipefail
 
 # Values below are assigned by eval of the output of ci/elf-info.sh.
@@ -26,9 +26,9 @@ VERSION=${VERSION:?VERSION is required}
 OUT_DIR=${OUT_DIR:?OUT_DIR is required}
 PG_CONFIG=${PG_CONFIG:-$(command -v pg_config)}
 TARGET_ARCH=${TARGET_ARCH:-$(dpkg --print-architecture)}
-BUILD_DISTRIBUTION=${BUILD_DISTRIBUTION:-debian-12-bookworm}
+BUILD_DISTRIBUTION=${BUILD_DISTRIBUTION:-debian-13-trixie}
 BUILD_IMAGE=${BUILD_IMAGE:-unknown}
-MAX_GLIBC=${MAX_GLIBC:-2.36}
+MAX_GLIBC=${MAX_GLIBC:-2.41}
 
 # shellcheck disable=SC1091
 source ci/upstream.env

@@ -118,7 +118,7 @@ for a shared library is a packaging defect.
 The release pipeline runs `ci/verify-artifact.sh`, which enforces:
 
 - the expected architecture and SONAME list;
-- a glibc symbol floor no higher than 2.36;
+- a glibc symbol floor no higher than 2.41;
 - the `CURL_OPENSSL_4` ABI;
 - no dynamic C++ runtime versions;
 - no RPATH or RUNPATH;
@@ -131,7 +131,7 @@ validator magic, and every dynamic symbol must resolve.
 
 ## Measured values
 
-For `pg_oidc_validator` 1.1.0-adg.1, built on Debian 12 with GCC 12.2 and
+For `pg_oidc_validator` 1.1.0-adg.2, built on Debian 13 with GCC 14 and
 PostgreSQL 18.7 headers:
 
 - Uncompressed `lib/pg_oidc_validator.so`: 330,864 bytes on `arm64`.
