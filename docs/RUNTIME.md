@@ -7,10 +7,10 @@ requirements were measured, and why each dependency is linked the way it is.
 
 The release archive targets Linux on `amd64` and `arm64` with:
 
-- glibc 2.32 or newer.
+- glibc 2.38 or newer (Debian 13 trixie baseline).
 - OpenSSL 3.x (`libcrypto.so.3`).
 - A libcurl with the OpenSSL ABI namespace (`CURL_OPENSSL_4`), such as the
-  Debian and Ubuntu `libcurl4` package.
+  Debian 13 `libcurl4t64` package.
 - PostgreSQL 18 or newer with the OAuth validator API.
 
 One archive is published per CPU architecture. The runtime ABI floor is the
@@ -26,8 +26,8 @@ release artifact.
 
 | SONAME | Debian package | Purpose |
 | --- | --- | --- |
-| `libcurl.so.4` | `libcurl4` | OIDC discovery and JWKS retrieval |
-| `libcrypto.so.3` | `libssl3` | JWT signature verification |
+| `libcurl.so.4` | `libcurl4t64` | OIDC discovery and JWKS retrieval |
+| `libcrypto.so.3` | `libssl3t64` | JWT signature verification |
 | `libgcc_s.so.1` | `libgcc-s1` | Compiler helper routines |
 | `libc.so.6` | `libc6` | C library |
 | `ld-linux-*.so.*` | `libc6` | Dynamic loader reference |
@@ -51,20 +51,20 @@ Notes:
 On Debian and Ubuntu, install the runtime packages with:
 
 ```sh
-apt-get install -y --no-install-recommends ca-certificates libcurl4
+apt-get install -y --no-install-recommends ca-certificates libcurl4t64
 ```
 
-`libcurl4` pulls its own transitive dependencies, including `libssl3`,
+`libcurl4t64` pulls its own transitive dependencies, including `libssl3t64`,
 `libnghttp2-14`, `libldap-2.5-0`, `libssh2-1`, and `libzstd1`. These are
 normal system packages and are not bundled in the archive.
 
-The CloudNativePG PostgreSQL image does not contain `libcurl4`. The OCI
+The CloudNativePG PostgreSQL image does not contain `libcurl4t64`. The OCI
 extension image ships `libcurl.so.4` and its missing transitive libraries in
 its `system` directory, so a CloudNativePG deployment needs no package
 installation. See [CNPG.md](CNPG.md) for the exact list and for the
 `ld_library_path` setting.
 
-The release archive does not bundle libraries. Install `libcurl4` on hosts
+The release archive does not bundle libraries. Install `libcurl4t64` on hosts
 that use the archive.
 
 ## C++ runtime
@@ -90,7 +90,7 @@ libc++abi. Release builds use the default GNU toolchain.
 | --- | --- | --- |
 | jwt-cpp, picojson | Compiled in | Header-only, no runtime library exists |
 | libstdc++ | Static | Removes a C++ runtime ABI requirement |
-| libcurl | Dynamic | Static curl needs many codec, HTTP/2, LDAP, and SSH libraries; dynamic `libcurl4` receives security updates from the distribution |
+| libcurl | Dynamic | Static curl needs many codec, HTTP/2, LDAP, and SSH libraries; dynamic `libcurl4t64` receives security updates from the distribution |
 | OpenSSL | Dynamic | PostgreSQL must use one libcrypto copy in the process; bundling a second copy risks duplicate crypto state and conflicting versions |
 | glibc | Dynamic | Static glibc in a plugin is unsupported and unsafe |
 
@@ -118,7 +118,7 @@ for a shared library is a packaging defect.
 The release pipeline runs `ci/verify-artifact.sh`, which enforces:
 
 - the expected architecture and SONAME list;
-- a glibc symbol floor no higher than 2.36;
+- a glibc symbol floor no higher than 2.41;
 - the `CURL_OPENSSL_4` ABI;
 - no dynamic C++ runtime versions;
 - no RPATH or RUNPATH;
@@ -131,11 +131,11 @@ validator magic, and every dynamic symbol must resolve.
 
 ## Measured values
 
-For `pg_oidc_validator` 1.1.0-adg.1, built on Debian 12 with GCC 12.2 and
+For `pg_oidc_validator` 1.1.0-adg.2, built on Debian 13 with GCC 14 and
 PostgreSQL 18.7 headers:
 
-- Uncompressed `lib/pg_oidc_validator.so`: 330,864 bytes on `arm64`.
-- Compressed archive: about 123 KiB.
-- Highest glibc symbol version: `GLIBC_2.32`.
+- Uncompressed `lib/pg_oidc_validator.so`: 462,072 bytes on `arm64`.
+- Compressed archive: about 188 KiB.
+- Highest glibc symbol version: `GLIBC_2.38`.
 - OpenSSL symbol version: `OPENSSL_3.0.0`.
 - libcurl symbol version: `CURL_OPENSSL_4`.

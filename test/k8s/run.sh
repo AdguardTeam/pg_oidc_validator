@@ -61,7 +61,7 @@ done
 # shellcheck disable=SC1091
 source "$root/ci/cnpg-test.env"
 cnpg_version=${cnpg_version:-$CNPG_OPERATOR_VERSION}
-cnpg_image=${cnpg_image:-$(bash "$root/ci/cnpg-image.sh" standard-bookworm image)}
+cnpg_image=${cnpg_image:-$(bash "$root/ci/cnpg-image.sh" standard-trixie image)}
 
 issuer="https://oidc.test/a"
 discovery_url="http://mock-oidc.${namespace}.svc.cluster.local:8080/a"

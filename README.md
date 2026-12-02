@@ -20,7 +20,7 @@ spec:
     extensions:
       - name: oidc-validator
         image:
-          reference: ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v1.1.0-adg.1
+          reference: ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.2
         ld_library_path:
           - system
     parameters:
@@ -42,7 +42,7 @@ Supported platforms:
 
 - PostgreSQL 18.
 - Linux `amd64` and Linux `arm64`.
-- glibc 2.32 or newer, OpenSSL 3, and a libcurl built with OpenSSL.
+- glibc 2.38 or newer (Debian 13 trixie baseline), OpenSSL 3, and a libcurl built with OpenSSL.
 
 For each archive, download the file and the `SHA256SUMS` asset from the
 same release, verify the checksum, extract the archive, and install

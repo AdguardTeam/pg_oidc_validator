@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [1.1.0-adg.1] - 2026-12-02
+## [1.1.0-adg.2] - 2026-12-02
 
 ### Added
 
@@ -31,6 +31,9 @@
 
 ### Changed
 
+- Release archives and the CloudNativePG extension image now target Debian 13
+  (trixie) instead of Debian 12 (bookworm). The extension image tag is
+  `18-trixie-v<version>`.
 - The HTTP client accepts only `http`, `https`, and `file` URLs, follows no
   redirects, limits the response size, and stops on interrupts.
 - `delegate_ident_mapping` in `pg_hba.conf` is rejected, because the module

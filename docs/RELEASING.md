@@ -39,8 +39,8 @@ workflow rejects other forms.
 Create an annotated tag on the merged commit and push it:
 
 ```sh
-git tag -a v1.1.0-adg.1 -m "pg_oidc_validator 1.1.0-adg.1"
-git push origin v1.1.0-adg.1
+git tag -a v1.1.0-adg.2 -m "pg_oidc_validator 1.1.0-adg.2"
+git push origin v1.1.0-adg.2
 ```
 
 The tag push starts `.github/workflows/release.yml`. The workflow checks out
@@ -79,7 +79,7 @@ environment has no required reviewers, add them before pushing the tag.
 ## 4. Verify the release
 
 ```sh
-version=1.1.0-adg.1
+version=1.1.0-adg.2
 gh release download "v${version}" --repo AdguardTeam/pg_oidc_validator
 sha256sum -c SHA256SUMS
 gh attestation verify \
@@ -90,12 +90,12 @@ gh attestation verify \
 Then check the extension image and its digests:
 
 ```sh
-version=1.1.0-adg.1
+version=1.1.0-adg.2
 gh release download "v${version}" --repo AdguardTeam/pg_oidc_validator \
   --pattern IMAGE-DIGESTS
 cat IMAGE-DIGESTS
 docker buildx imagetools inspect \
-  "ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v${version}"
+  "ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v${version}"
 ```
 
 The image must contain two manifests, `linux/amd64` and `linux/arm64`. Run
@@ -108,7 +108,7 @@ To build and validate a tag without publishing:
 
 ```sh
 gh workflow run release.yml --repo AdguardTeam/pg_oidc_validator \
-  --ref v1.1.0-adg.1 -f tag=v1.1.0-adg.1 -f dry_run=true
+  --ref v1.1.0-adg.2 -f tag=v1.1.0-adg.2 -f dry_run=true
 ```
 
 `--ref` must name the tag. The preflight job rejects a manual run whose ref

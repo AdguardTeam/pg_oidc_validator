@@ -41,7 +41,7 @@ fi
     echo
     echo "## Runtime requirements"
     echo
-    echo "- Linux amd64 and arm64, glibc 2.32 or newer (Debian 12 bookworm baseline)."
+    echo "- Linux amd64 and arm64, glibc 2.41 or newer (Debian 13 trixie baseline)."
     echo "- \`libcurl4\`, \`libssl3\`, \`libc6\`, \`libgcc-s1\`. The network stack uses libcurl,"
     echo "  the JWT verifier uses the OpenSSL 3 library that PostgreSQL already loads."
     echo "- PostgreSQL 18 with OAuth validator support."
@@ -68,7 +68,7 @@ fi
     echo "## CloudNativePG extension image"
     echo
     echo "\`\`\`text"
-    echo "ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v${version}"
+    echo "ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v${version}"
     echo "\`\`\`"
     echo
     echo "The image contains the validator and release metadata."

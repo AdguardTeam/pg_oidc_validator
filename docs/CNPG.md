@@ -12,17 +12,17 @@ GitHub Release archives stay available for other installations.
 
 | Image | Contents |
 | --- | --- |
-| `ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v<version>` | Immutable release image |
-| `ghcr.io/adguardteam/pg_oidc_validator:18-bookworm` | Rolling tag for the newest PostgreSQL 18 bookworm release |
+| `ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v<version>` | Immutable release image |
+| `ghcr.io/adguardteam/pg_oidc_validator:18-trixie` | Rolling tag for the newest PostgreSQL 18 trixie release |
 
 Example for version `1.1.0-adg.1`:
 
 ```text
-ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v1.1.0-adg.1
+ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.2
 ```
 
 The tag names the PostgreSQL major version (`18`) and the Linux distribution
-(`bookworm`). Do not use this image with another PostgreSQL major version or
+(`trixie`). Do not use this image with another PostgreSQL major version or
 another distribution.
 
 Each release publishes a multi-architecture image index and an `IMAGE-DIGESTS`
@@ -43,7 +43,7 @@ per-architecture manifests.
 | Component | Requirement |
 | --- | --- |
 | PostgreSQL | 18 |
-| Linux distribution | Debian 12 (bookworm) |
+| Linux distribution | Debian 13 (trixie) |
 | CPU architecture | `amd64`, `arm64` |
 | CloudNativePG | 1.27 or newer; tested with 1.30.2 |
 | Kubernetes | 1.33 or newer with the `ImageVolume` feature gate; 1.35 and newer enable it by default, 1.36 makes it stable |
@@ -58,11 +58,11 @@ container runtime decide whether the image volume can be mounted.
 
 | Architecture | Compressed image | Unpacked filesystem |
 | --- | --- | --- |
-| `arm64` | about 0.9 MiB | about 2 MiB |
-| `amd64` | about 0.9 MiB | about 2 MiB |
+| `arm64` | about 1.1 MiB | about 2.7 MiB |
+| `amd64` | about 1.1 MiB | about 2.7 MiB |
 
 Most of the unpacked filesystem is third-party license text. The validator
-binary is about 330 KiB.
+binary is about 450 KiB.
 
 ## Image contents
 
@@ -94,13 +94,13 @@ not affect the validator.
 The validator links `libcurl` for OIDC discovery and JWKS retrieval, and it
 uses the OpenSSL 3 library that PostgreSQL already loads for TLS.
 
-The CloudNativePG PostgreSQL image does not contain `libcurl4`. The extension
+The CloudNativePG PostgreSQL image does not contain `libcurl4t64`. The extension
 image therefore ships `libcurl.so.4` and the transitive libraries that the
 target image does not provide:
 
 | Library | Debian package |
 | --- | --- |
-| `libcurl.so.4` | `libcurl4` |
+| `libcurl.so.4` | `libcurl4t64` |
 | `libnghttp2.so.14` | `libnghttp2-14` |
 | `libpsl.so.5` | `libpsl5` |
 | `libssh2.so.1` | `libssh2-1` |
@@ -126,14 +126,14 @@ metadata:
   name: pg-oidc
 spec:
   instances: 3
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-bookworm
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
   storage:
     size: 10Gi
   postgresql:
     extensions:
       - name: oidc-validator
         image:
-          reference: ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v1.1.0-adg.1
+          reference: ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.2
           pullPolicy: IfNotPresent
         ld_library_path:
           - system
@@ -264,7 +264,7 @@ on `arm64`, and the `arm64` image passes the container test.
 
 ## Limitations
 
-- Only PostgreSQL 18, Debian 12 (bookworm), `amd64` and `arm64` are supported.
+- Only PostgreSQL 18, Debian 13 (trixie), `amd64` and `arm64` are supported.
   Do not use the image with another major version, distribution or
   architecture.
 - The image does not replace a library in a running server. Every extension
