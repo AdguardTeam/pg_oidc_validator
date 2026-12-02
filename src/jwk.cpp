@@ -102,13 +102,24 @@ void configure_hmac_key(const picojson::object& keyObject, const std::string& ki
   }
 
   const std::string k = keyObject.at("k").to_str();
+  std::string key;
+
+  try {
+    key = jwt::base::decode<jwt::alphabet::base64url>(jwt::base::pad<jwt::alphabet::base64url>(k));
+  } catch (const std::exception&) {
+    throw std::runtime_error("HMAC key has an invalid base64url 'k' component (kid: " + kid + ")");
+  }
+
+  if (key.empty()) {
+    throw std::runtime_error("HMAC key has an empty 'k' component (kid: " + kid + ")");
+  }
 
   if (alg == "HS256") {
-    verifier = verifier.allow_algorithm(jwt::algorithm::hs256{k});
+    verifier = verifier.allow_algorithm(jwt::algorithm::hs256{key});
   } else if (alg == "HS384") {
-    verifier = verifier.allow_algorithm(jwt::algorithm::hs384{k});
+    verifier = verifier.allow_algorithm(jwt::algorithm::hs384{key});
   } else if (alg == "HS512") {
-    verifier = verifier.allow_algorithm(jwt::algorithm::hs512{k});
+    verifier = verifier.allow_algorithm(jwt::algorithm::hs512{key});
   } else {
     throw std::runtime_error("Unsupported HMAC algorithm: " + alg + " (kid: " + kid + ")");
   }

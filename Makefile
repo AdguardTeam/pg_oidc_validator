@@ -11,7 +11,10 @@ OBJS = \
 	src/url_scheme.o \
 	src/workload_auth.o
 
-PG_CPPFLAGS = -Ijwt-cpp/include -std=c++23 -DPICOJSON_USE_INT64
+PG_OIDC_VALIDATOR_VERSION ?= 1.1.0
+
+PG_CPPFLAGS = -Ijwt-cpp/include -std=c++23 -DPICOJSON_USE_INT64 \
+	-DPG_OIDC_VALIDATOR_VERSION=\"$(PG_OIDC_VALIDATOR_VERSION)\"
 
 USE_PGXS ?= 0
 
@@ -26,7 +29,9 @@ include $(top_builddir)/src/Makefile.global
 include $(top_srcdir)/contrib/contrib-global.mk
 endif
 
-SHLIB_LINK += -lcurl
+SHLIB_LINK += -lcurl -lssl -lcrypto \
+	-Wl,--version-script=$(CURDIR)/src/pg_oidc_validator.map \
+	$(EXTRA_SHLIB_LINK)
 ifdef USE_LIBCXX
 SHLIB_LINK += -Wl,-Bstatic -lc++ -lc++abi -Wl,-Bdynamic
 else
@@ -44,3 +49,8 @@ oauth_conn_test: src/oauth_conn_test.o
 
 src/oauth_conn_test.o: src/oauth_conn_test.cpp
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -I$(includedir) -std=c++23 -c -o $@ $<
+
+.PHONY: unit-tests
+
+unit-tests:
+	$(MAKE) -C test/unit PG_CONFIG="$(or $(PG_CONFIG),pg_config)" check

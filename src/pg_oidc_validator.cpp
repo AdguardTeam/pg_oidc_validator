@@ -16,7 +16,11 @@
 #include "workload_auth.hpp"
 
 constexpr const char* module_name = "pg_oidc_validator";
-constexpr const char* module_version = "1.1.0";
+#ifndef PG_OIDC_VALIDATOR_VERSION
+#define PG_OIDC_VALIDATOR_VERSION "1.1.0"
+#endif
+
+constexpr const char* module_version = PG_OIDC_VALIDATOR_VERSION;
 
 namespace defaults {
 

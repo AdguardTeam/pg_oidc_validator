@@ -1,0 +1,120 @@
+name: Build binaries
+
+# Reusable build and packaging matrix. Both CI and the release workflow call
+# this workflow, so a release candidate and a merged commit are built in the
+# same environment.
+#
+# To add a PostgreSQL major version, add matrix entries here after confirming
+# that the server exposes the OAuth validator API (PostgreSQL 18 and newer).
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      artifact_prefix:
+        type: string
+        default: build
+      ref:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build pg${{ matrix.pg }} linux/${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pg: 18
+            arch: amd64
+            runner: ubuntu-24.04
+          - pg: 18
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Load pinned build environment
+        run: sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' ci/build.env >> "$GITHUB_ENV"
+
+      - name: Set up BuildKit cache
+        run: |
+          set -euo pipefail
+          docker buildx create --name pg-oidc-builder --driver docker-container --use
+          docker buildx inspect --bootstrap
+
+      - name: Build builder image
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --build-arg BASE_IMAGE="${BUILDER_BASE_IMAGE}" \
+            --build-arg PG_MAJOR="${{ matrix.pg }}" \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=max \
+            --load \
+            -f ci/builder.Dockerfile \
+            -t "pg-oidc-builder:pg${{ matrix.pg }}" .
+
+      - name: Build and package
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          SOURCE_COMMIT=$(git rev-parse HEAD)
+          export SOURCE_COMMIT
+          mkdir -p dist
+          source_date_epoch=$(git show -s --format=%ct HEAD)
+          export SOURCE_DATE_EPOCH="$source_date_epoch"
+          docker run --rm \
+            -v "$PWD:/src" \
+            -v "$PWD/dist:/out" \
+            -e VERSION="${{ inputs.version }}" \
+            -e OUT_DIR=/out \
+            -e TARGET_ARCH \
+            -e PG_MAJOR="${{ matrix.pg }}" \
+            -e SOURCE_COMMIT \
+            -e SOURCE_DATE_EPOCH \
+            -e BUILD_IMAGE="${BUILDER_BASE_IMAGE}" \
+            -e BUILD_DISTRIBUTION \
+            -e MAX_GLIBC \
+            "pg-oidc-builder:pg${{ matrix.pg }}" /src/ci/build.sh
+
+      - name: Verify packaged artifact
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$PWD/dist:/out" \
+            -e VERSION="${{ inputs.version }}" \
+            -e TARGET_ARCH \
+            -e PG_MAJOR="${{ matrix.pg }}" \
+            "pg-oidc-builder:pg${{ matrix.pg }}" \
+            bash -c '
+              set -euo pipefail
+              cd /src
+              artifact="/out/pg_oidc_validator-v${VERSION}-pg${PG_MAJOR}-linux-${TARGET_ARCH}.tar.gz"
+              ci/verify-artifact.sh --artifact "$artifact" --version "$VERSION" \
+                --pg-major "$PG_MAJOR" --arch "$TARGET_ARCH" --sums "${artifact}.sha256"
+            '
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact_prefix }}-pg${{ matrix.pg }}-linux-${{ matrix.arch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/metadata.env
+            dist/oauth_conn_test
+          if-no-files-found: error
+          retention-days: 30

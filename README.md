@@ -9,21 +9,63 @@ cluster.
 
 ## Getting started
 
-### Nightly builds
+### CloudNativePG
 
-Experimental packages are available on github:
+Use the OCI extension image with the CloudNativePG ImageVolume extension
+mechanism. The official CloudNativePG PostgreSQL image stays unchanged:
 
-**Debian/Ubuntu:**
-- Binaries for Ubuntu 24.04 are available [here](https://github.com/Percona-Lab/pg_oidc_validator/releases/tag/latest).
+```yaml
+spec:
+  postgresql:
+    extensions:
+      - name: oidc-validator
+        image:
+          reference: ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v1.1.0-adg.1
+        ld_library_path:
+          - system
+    parameters:
+      oauth_validator_libraries: pg_oidc_validator
+```
 
-**RHEL/Oracle Linux/Rocky Linux:**
-- RPM packages for OL8 and OL9 are available [here](https://github.com/Percona-Lab/pg_oidc_validator/releases/tag/latest).
+See [docs/CNPG.md](docs/CNPG.md) for supported tags, the compatibility
+matrix, Kubernetes requirements, upgrade and rollback procedures, and the
+test procedure.
+
+### Release archives
+
+AdGuard publishes versioned archives on the
+[releases page](https://github.com/AdguardTeam/pg_oidc_validator/releases).
+Each archive contains the shared library for one PostgreSQL major version
+and one CPU architecture.
+
+Supported platforms:
+
+- PostgreSQL 18.
+- Linux `amd64` and Linux `arm64`.
+- glibc 2.32 or newer, OpenSSL 3, and a libcurl built with OpenSSL.
+
+For each archive, download the file and the `SHA256SUMS` asset from the
+same release, verify the checksum, extract the archive, and install
+`lib/pg_oidc_validator.so` into the PostgreSQL library directory:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf pg_oidc_validator-v<version>-pg18-linux-<arch>.tar.gz
+install -m 0755 lib/pg_oidc_validator.so "$(pg_config --pkglibdir)/pg_oidc_validator.so"
+```
+
+The archive also contains `BUILD-INFO.json`, which records the source
+commit, the upstream base revision, the compiler, and the runtime packages.
+
+See [docs/reference/ARTIFACTS.md](docs/reference/ARTIFACTS.md) for the
+artifact format and [docs/RUNTIME.md](docs/RUNTIME.md) for the runtime
+dependencies.
 
 ### Building from Source
 
 To build and install from sources, use `make USE_PGXS=1 install -j`.
 
-  > **__NOTE__:** A a C++23 compiler and standard library is required to build pg_oidc_validator.
+  > **__NOTE__:** A C++23 compiler and standard library is required to build pg_oidc_validator.
 
 ## Configuration
 
@@ -142,20 +184,53 @@ Specifying `scope=""` disables scope validation.
   the end-to-end procedure, including CloudNativePG.
 - [About workload identity authentication](docs/explanation/workload-identity.md):
   trust model, validation rules, cache architecture, and security analysis.
-- [CloudNativePG example](examples/cloudnativepg/README.md): example image and
-  `Cluster` manifest.
+- [CloudNativePG example](examples/cloudnativepg/README.md): example
+  `Cluster` manifest that mounts the extension image.
 - [Real Kubernetes token test](test/integration/k8s/README.md): procedure with
   real projected ServiceAccount tokens.
 
 ## Testing
 
-The validator has a basic test suite, documented under [test/README.md](test/README.md).
-Two more suites cover the multi-issuer path:
+The repository has these test suites:
 
-- `test/unit`: C++ unit tests, run with `make -C test/unit check`.
-- `test/integration`: PostgreSQL 18 end-to-end tests, run with
-  `test/integration/run.sh`. The script builds and installs the module and needs
-  a PostgreSQL 18 server and client installed.
+- `test/integration/run.sh` covers multi-issuer workload identity
+  authentication against a real PostgreSQL 18 server and a local OIDC
+  provider. It needs PostgreSQL 18 server and client binaries.
+- `test/integration/artifact.sh` validates a packaged release archive. It
+  covers JWT validation, multiple issuers, identity mapping, JWKS caching
+  and rotation, and TLS and non-TLS connections. It needs no browser.
+- `test/unit` builds two unit binaries; run both with
+  `make -C test/unit check` or `make USE_PGXS=1 unit-tests`.
+- [test/README.md](test/README.md) describes the upstream Keycloak
+  device-flow suite, which uses a browser.
+- [test/cnpg](test/cnpg/README.md) tests the OCI extension image inside the
+  CloudNativePG PostgreSQL image, and [test/k8s](test/k8s/README.md) tests
+  the ImageVolume mechanism with CloudNativePG.
+
+## Documentation
+
+- [Continuous integration](docs/CI.md): build and test matrix, runners,
+  limitations, and local reproduction.
+- [Release artifacts](docs/reference/ARTIFACTS.md): names, layout,
+  metadata, checksums, versioning, and tested images.
+- [Releasing](docs/RELEASING.md): tag, approve, and publish a release.
+- [Upstream synchronization](docs/UPSTREAM.md): upstream base, how to
+  update it, and how to contribute a fix upstream.
+- [Runtime dependencies](docs/RUNTIME.md): ELF audit, packages, and
+  static linking decisions.
+- [CloudNativePG extension image](docs/CNPG.md): image tags, cluster
+  configuration, runtime libraries, Kubernetes requirements, upgrade and
+  rollback.
+- [CloudNativePG tests](test/cnpg/README.md): container test for the image
+  and [test/k8s](test/k8s/README.md) for the ImageVolume mechanism.
+- [Workload identity explanation](docs/explanation/workload-identity.md) and
+  [Kubernetes guide](docs/guides/kubernetes-workload-identity.md): the
+  multi-issuer trust model, validation rules, cache architecture, and
+  security analysis.
+- [CloudNativePG example](examples/cloudnativepg/README.md): example
+  `Cluster` manifest that mounts the extension image.
+- [Real Kubernetes token test](test/integration/k8s/README.md): procedure with
+  real projected ServiceAccount tokens.
 
 ## Examples
 

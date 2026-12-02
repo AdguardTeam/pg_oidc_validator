@@ -40,13 +40,22 @@ services:
       - bash
       - -c
       - |
+        set -euo pipefail
+
         apt-get update -qq
         apt-get install -y -qq ca-certificates curl libcurl4 wget
         update-ca-certificates
 
-        wget -q https://github.com/Percona-Lab/pg_oidc_validator/releases/download/latest/pg-oidc-validator-pgdg18.deb
-        dpkg -i pg-oidc-validator-pgdg18.deb
-        rm pg-oidc-validator-pgdg18.deb
+        VALIDATOR_VERSION=1.1.0-adg.1
+        ARCH=$(dpkg --print-architecture)
+        BASE="https://github.com/AdguardTeam/pg_oidc_validator/releases/download/v$${VALIDATOR_VERSION}"
+        ARCHIVE="pg_oidc_validator-v$${VALIDATOR_VERSION}-pg18-linux-$${ARCH}.tar.gz"
+        wget -q "$${BASE}/$${ARCHIVE}" "$${BASE}/SHA256SUMS"
+        grep " $${ARCHIVE}$" SHA256SUMS | sha256sum -c -
+        tmp="$(mktemp -d)"
+        tar -xzf "$${ARCHIVE}" -C "$${tmp}"
+        install -m 0755 "$${tmp}/lib/pg_oidc_validator.so" "$(pg_config --pkglibdir)/pg_oidc_validator.so"
+        rm -rf "$${tmp}" SHA256SUMS "$${ARCHIVE}"
 
         mkdir -p /etc/postgresql/conf.d /docker-entrypoint-initdb.d
 
@@ -70,7 +79,7 @@ services:
         cat > /docker-entrypoint-initdb.d/create-testuser.sh <<'EOF'
         #!/bin/bash
         set -e
-        psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" <<-EOSQL
+        psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" <<-EOSQL
           CREATE ROLE testuser LOGIN SUPERUSER;
         EOSQL
         EOF

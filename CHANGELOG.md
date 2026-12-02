@@ -15,8 +15,17 @@
   throttling, and a bounded wait for concurrent refreshes.
 - `pg_oidc_validator.ca_bundle` for private certificate authorities, and
   `pg_oidc_validator.http_timeout` for OIDC requests.
-- Unit tests for configuration, JWKS, and claim validation, and PostgreSQL 18
-  integration tests with pre-issued tokens.
+- Versioned release archives for PostgreSQL 18 on Linux `amd64` and
+  `arm64`, with SHA-256 checksums, build metadata, and provenance
+  attestations.
+- A minimal multi-architecture OCI extension image for the CloudNativePG
+  ImageVolume extension mechanism. It contains the validator, the runtime
+  libraries that the CloudNativePG PostgreSQL 18 image does not provide,
+  and release metadata. It has no shell, no PostgreSQL binaries, and no
+  entrypoint.
+- Container and Kubernetes tests for the extension image. The Kubernetes
+  test uses `spec.postgresql.extensions` and the unmodified official
+  PostgreSQL image.
 
 ### Changed
 
@@ -24,11 +33,33 @@
   redirects, limits the response size, and stops on interrupts.
 - `delegate_ident_mapping` in `pg_hba.conf` is rejected, because the module
   never authorizes the requested role itself.
+- The version reported by `pg_get_loaded_modules()` now matches the
+  release version of the archive.
+- Release builds link libcrypto explicitly and export only the
+  PostgreSQL entry points.
+- CloudNativePG deployments use the OCI extension image instead of a
+  custom PostgreSQL image. The GitHub Release archives stay available for
+  other installations.
 
 ### Security
 
 - Multi-issuer mode accepts only asymmetric signature algorithms and never
   imports symmetric keys from a JWKS.
+
+### Fixed
+
+- HTTP responses with `Cache-Control: no-store` or `no-cache` are never
+  cached, including when the same header line also has `max-age`. A
+  non-cacheable JWKS response invalidates the cached key set and releases
+  the refresh slot, so removed keys stop working and later logins still
+  fetch the current key set.
+- HTTP responses that carry `Cache-Control: max-age` are now cached. The
+  header callback no longer clears the parsed value on a later header
+  line.
+- Removing an expired shared-memory cache entry no longer deadlocks the
+  backend that found the expired entry.
+- Release jobs use the preflight-verified commit and refuse to publish if
+  the tag moved.
 
 ## [1.1.0]
 

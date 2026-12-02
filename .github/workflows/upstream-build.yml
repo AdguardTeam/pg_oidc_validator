@@ -1,0 +1,106 @@
+name: Upstream build systems
+
+# Keeps the in-tree Make and Meson builds from PostgreSQL contrib working, so
+# that downstream changes stay easy to propose upstream. Release artifacts do
+# not use these paths; they use the PGXS build in ci/build.sh.
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "Makefile"
+      - "meson.build"
+      - "jwt-cpp/**"
+      - ".github/workflows/upstream-build.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "Makefile"
+      - "meson.build"
+      - "jwt-cpp/**"
+      - ".github/workflows/upstream-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PG_REF: REL_18_STABLE
+
+jobs:
+  intree-make:
+    name: PostgreSQL contrib Make
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bison build-essential flex gettext libcurl4-openssl-dev \
+            libkrb5-dev libreadline-dev libssl-dev libxml2-dev libxslt1-dev \
+            libzstd-dev pkg-config uuid-dev zlib1g-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: postgres/postgres
+          ref: ${{ env.PG_REF }}
+          path: pg-source
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pg-source/contrib/pg_oidc_validator
+      - name: Configure and build PostgreSQL with the extension
+        working-directory: pg-source
+        run: |
+          set -euo pipefail
+          sed -i '/^SUBDIRS = /s/$/ pg_oidc_validator/' contrib/Makefile
+          ./configure --prefix=/usr/local/pgsql --enable-debug --enable-cassert --enable-nls
+          make -j"$(nproc)"
+          make -j"$(nproc)" -C contrib/pg_oidc_validator with_llvm=no
+
+  meson:
+    name: PostgreSQL contrib Meson and clang-tidy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bison build-essential clang-tidy-18 flex gettext \
+            libcurl4-openssl-dev libkrb5-dev libreadline-dev libssl-dev \
+            libxml2-dev libxslt1-dev libzstd-dev meson ninja-build \
+            pkg-config uuid-dev zlib1g-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: postgres/postgres
+          ref: ${{ env.PG_REF }}
+          path: pg-source
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pg-source/contrib/pg_oidc_validator
+      - name: Configure and build with Meson
+        working-directory: pg-source
+        run: |
+          set -euo pipefail
+          echo "subdir('pg_oidc_validator')" >> contrib/meson.build
+          meson setup build --buildtype=debug -Dprefix=/usr/local/pgsql -Dnls=enabled
+          ninja -C build
+      - name: Run clang-tidy on the module sources
+        # The upstream tree still contains style findings that .clang-tidy
+        # treats as errors. Report them without blocking the build coverage.
+        continue-on-error: true
+        working-directory: pg-source
+        run: |
+          set -euo pipefail
+          sources=(
+            contrib/pg_oidc_validator/src/pg_oidc_validator.cpp
+            contrib/pg_oidc_validator/src/http_client.cpp
+            contrib/pg_oidc_validator/src/jwk.cpp
+          )
+          clang-tidy-18 -p build "${sources[@]}"

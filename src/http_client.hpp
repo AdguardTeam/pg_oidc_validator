@@ -35,6 +35,7 @@ struct http_options {
 struct http_response {
   std::string body;
   std::optional<int> max_age_seconds;  // Parsed from the Cache-Control header
+  bool cache_forbidden = false;        // Cache-Control forbids storing the response
 };
 
 // Sets the CA bundle used by subsequent fetches in this backend. Called from the
@@ -69,4 +70,5 @@ class http_client {
                                curl_off_t ulnow);
 
   static std::optional<int> parse_cache_control(std::string_view header);
+  static bool is_cache_forbidden(std::string_view header);
 };

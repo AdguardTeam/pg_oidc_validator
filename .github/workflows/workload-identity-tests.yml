@@ -21,9 +21,7 @@ jobs:
         submodules: true
 
     - name: Install dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y build-essential libssl-dev
+      run: ci/install-test-deps.sh
 
     - name: Build and run unit tests
       run: make -C test/unit check

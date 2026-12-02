@@ -1,0 +1,67 @@
+name: Validate artifacts
+
+# Reusable validation matrix for the packaged binaries produced by
+# _build-binaries.yml. The tests run against the archive, not the build tree.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      artifact_prefix:
+        type: string
+        default: build
+      ref:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: Integration linux/${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pg: 18
+            arch: amd64
+            runner: ubuntu-24.04
+          - pg: 18
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      PG_MAJOR: ${{ matrix.pg }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Install PostgreSQL and test dependencies
+        run: ci/install-test-deps.sh
+      - name: Download packaged artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact_prefix }}-pg${{ matrix.pg }}-linux-${{ matrix.arch }}
+          path: dist
+      - name: Install the packaged module
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/module
+          tar -xzf dist/*.tar.gz -C /tmp/module
+          sudo install -m 0755 /tmp/module/lib/pg_oidc_validator.so "$(pg_config --pkglibdir)/pg_oidc_validator.so"
+          install -m 0755 dist/oauth_conn_test "$PWD/oauth_conn_test"
+      - name: Run integration tests against the packaged artifact
+        run: test/integration/artifact.sh
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact_prefix }}-integration-logs-pg${{ matrix.pg }}-linux-${{ matrix.arch }}
+          path: |
+            test/integration/.work/postgres.log
+            test/integration/.work/mock.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,37 +1,48 @@
 # CloudNativePG example
 
-This directory contains an example image and manifest for PostgreSQL 18 managed
-by CloudNativePG. It accepts Kubernetes projected ServiceAccount tokens from
-more than one cluster. For the full settings, see the
+This directory contains an example manifest for PostgreSQL 18 managed by
+CloudNativePG. It accepts Kubernetes projected ServiceAccount tokens from more
+than one cluster and loads the validator from the OCI extension image, with the
+unmodified CloudNativePG PostgreSQL image. For the full settings, see the
 [configuration reference](../../docs/reference/configuration.md).
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `Dockerfile` | Adds the module to the CloudNativePG PostgreSQL 18 image. |
-| `cluster.yaml` | A `Cluster` resource with the module settings and roles. |
+| `cluster.yaml` | A `Cluster` resource with the extension image, module settings and roles. |
 | `pg_hba.conf` | Authentication rules used by the example. |
 | `pg_ident.conf` | Identity map used by the example. |
 
-## Build the image
+## Image
 
-Run these commands from the repository root:
+The manifest uses the official CloudNativePG PostgreSQL image and mounts
+`ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v1.1.0-adg.1` as an
+ImageVolume:
 
-```bash
-docker build -t registry.example.com/postgres-oidc:18 \
-  -f examples/cloudnativepg/Dockerfile .
-docker push registry.example.com/postgres-oidc:18
+```yaml
+postgresql:
+  extensions:
+    - name: oidc-validator
+      image:
+        reference: ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v1.1.0-adg.1
+      ld_library_path:
+        - system
 ```
 
-The build uses the same PostgreSQL 18 packages as the CloudNativePG image, so
-the module matches the server ABI. The runtime stage installs `libcurl4`, the
-only shared library that the module needs.
+CloudNativePG adds `/extensions/oidc-validator/lib` to
+`dynamic_library_path`. The image ships `libcurl.so.4` in `system/`, so
+`ld_library_path` is required. See [CNPG.md](../../docs/CNPG.md) for the
+supported tags, Kubernetes requirements, and the upgrade and rollback
+procedure.
+
+Do not build a custom PostgreSQL image. The extension image contains only the
+validator and its runtime libraries.
 
 ## Apply the manifest
 
-1. Replace the image name, the issuer URLs, the JWKS URLs and the audiences in
-   `cluster.yaml`.
+1. Replace the extension image tag, the issuer URLs, the JWKS URLs and the
+   audiences in `cluster.yaml`.
 2. Create the objects:
 
    ```bash
@@ -50,7 +61,7 @@ The example uses these CloudNativePG mechanisms:
 
 | Mechanism | Use |
 | --- | --- |
-| `spec.imageName` | The image that contains the module. |
+| `spec.postgresql.extensions` | The OCI extension image that contains the module. |
 | `spec.postgresql.parameters` | `oauth_validator_libraries` and every `pg_oidc_validator.*` setting. Values are strings, which matches the single-line JSON configuration. |
 | `spec.postgresql.pg_hba` | The `oauth` rules, in order. |
 | `spec.managed.roles` | The login roles that workloads map to. |

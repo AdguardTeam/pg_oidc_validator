@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$REPO_ROOT"
 
 BASE_IMAGE=${1:-oraclelinux:8}
-DISTRO_NAME="${BASE_IMAGE//:/}"
+DISTRO_NAME=${2:-${BASE_IMAGE//:/}}
 
 echo "============================================"
 echo "Building RPM for: $BASE_IMAGE"

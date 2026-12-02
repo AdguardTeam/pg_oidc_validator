@@ -34,6 +34,7 @@ struct download_state {
 
 struct header_state {
   std::optional<int> max_age_seconds;
+  bool cache_forbidden = false;
 };
 
 void global_init() {
@@ -81,9 +82,10 @@ std::size_t http_client::header_callback(char* buffer, std::size_t size, std::si
 
   auto* state = static_cast<header_state*>(userdata);
   const std::string_view header(buffer, nitems);
-  const auto max_age = http_client::parse_cache_control(header);
 
-  if (max_age.has_value()) {
+  if (http_client::is_cache_forbidden(header)) {
+    state->cache_forbidden = true;
+  } else if (const auto max_age = http_client::parse_cache_control(header)) {
     state->max_age_seconds = max_age;
   }
 
@@ -102,6 +104,14 @@ int http_client::progress_callback(void* clientp, curl_off_t /*dltotal*/, curl_o
   }
 
   return 0;
+}
+
+bool http_client::is_cache_forbidden(std::string_view header) {
+  // no-store and no-cache override max-age, including on a combined header line
+  static const std::regex forbidden_regex(R"(^cache-control:.*\bno-(store|cache)\b)", std::regex_constants::icase);
+
+  std::string header_str(header);
+  return std::regex_search(header_str, forbidden_regex);
 }
 
 std::optional<int> http_client::parse_cache_control(std::string_view header) {
@@ -206,7 +216,9 @@ http_response http_client::fetch(const std::string& url, const http_options& opt
     throw std::runtime_error("HTTP request returned status code: " + std::to_string(response_code));
   }
 
-  return http_response{.body = std::move(download.body), .max_age_seconds = header.max_age_seconds};
+  return http_response{.body = std::move(download.body),
+                       .max_age_seconds = header.max_age_seconds,
+                       .cache_forbidden = header.cache_forbidden};
 }
 
 picojson::value http_client::get_json(const std::string& url) {
@@ -235,6 +247,7 @@ picojson::value http_client::get_json(const std::string& url) {
   options.allow_insecure_http = true;
   options.ca_bundle = trusted_ca_bundle;
 
+  const std::int64_t started = pg::request_start_micros();
   const http_response response = fetch(url, options);
 
   picojson::value json_result;
@@ -245,8 +258,13 @@ picojson::value http_client::get_json(const std::string& url) {
   }
 
   pg::pg_try([&]() {
-    if (response.max_age_seconds.has_value() && response.max_age_seconds.value() > 0) {
-      bool cached = cache.put(url, response.body, response.max_age_seconds.value());
+    if (response.cache_forbidden) {
+      // Drop an older cached copy; a response from an older in-flight request
+      // must not repopulate it.
+      cache.invalidate(url, url, started);
+      elog(DEBUG2, "Not caching response (Cache-Control forbids it): %s", url.c_str());
+    } else if (response.max_age_seconds.has_value() && response.max_age_seconds.value() > 0) {
+      bool cached = cache.put(url, response.body, response.max_age_seconds.value(), started);
       if (cached) {
         elog(DEBUG1, "Cached HTTP response for %d seconds: %s", response.max_age_seconds.value(), url.c_str());
       }

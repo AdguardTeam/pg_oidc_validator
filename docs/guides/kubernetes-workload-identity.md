@@ -194,43 +194,49 @@ does not end a session when its token expires or its issuer is removed.
 
 ## 10. Install on CloudNativePG
 
-Use an image that contains the module in the PostgreSQL library directory. The
-`examples/cloudnativepg` directory in this repository contains a Dockerfile and
-a complete example.
+Use the OCI extension image. It contains only the validator and the runtime
+libraries that the CloudNativePG image does not provide, so the official
+CloudNativePG PostgreSQL image stays unchanged. The `examples/cloudnativepg`
+directory contains a complete example.
 
-1. Build and publish the image:
+Reference the extension and the settings in the `Cluster` resource:
 
-   ```bash
-   docker build -t registry.example.com/postgres-oidc:18 -f examples/cloudnativepg/Dockerfile .
-   docker push registry.example.com/postgres-oidc:18
-   ```
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: workloads
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-bookworm
+  postgresql:
+    extensions:
+      - name: oidc-validator
+        image:
+          reference: ghcr.io/adguardteam/pg_oidc_validator:18-bookworm-v1.1.0-adg.1
+        ld_library_path:
+          - system
+    parameters:
+      oauth_validator_libraries: pg_oidc_validator
+      "pg_oidc_validator.issuers": '[{"name":"prod-eu","profile":"workloads","issuer":"https://oidc.prod-eu.example.internal","jwks_uri":"https://oidc.prod-eu.example.internal/openid/v1/jwks","audiences":["agrd-postgres"],"kubernetes":true}]'
+      "pg_oidc_validator.ca_bundle": /etc/pg-oidc/internal-ca.pem
+    pg_hba:
+      - hostnossl all all 10.0.0.0/8 oauth issuer=https://oidc.prod-eu.example.internal scope="" map=workloads
+  managed:
+    roles:
+      - name: dnsbackend_prod
+        ensure: present
+        login: true
+```
 
-2. Reference the image and the settings in the `Cluster` resource:
+Add the internal certificate authority and the `pg_ident.conf` map with the
+mechanisms that your CloudNativePG deployment already uses for configuration
+files and secrets.
 
-   ```yaml
-   apiVersion: postgresql.cnpg.io/v1
-   kind: Cluster
-   metadata:
-     name: workloads
-   spec:
-     imageName: registry.example.com/postgres-oidc:18
-     postgresql:
-       parameters:
-         oauth_validator_libraries: pg_oidc_validator
-         "pg_oidc_validator.issuers": '[{"name":"prod-eu","profile":"workloads","issuer":"https://oidc.prod-eu.example.internal","jwks_uri":"https://oidc.prod-eu.example.internal/openid/v1/jwks","audiences":["agrd-postgres"],"kubernetes":true}]'
-         "pg_oidc_validator.ca_bundle": /etc/pg-oidc/internal-ca.pem
-       pg_hba:
-         - hostnossl all all 10.0.0.0/8 oauth issuer=https://oidc.prod-eu.example.internal scope="" map=workloads
-     managed:
-       roles:
-         - name: dnsbackend_prod
-           ensure: present
-           login: true
-   ```
-
-3. Add the internal certificate authority and the `pg_ident.conf` map with the
-   mechanisms that your CloudNativePG deployment already uses for configuration
-   files and secrets.
+CloudNativePG adds `/extensions/oidc-validator/lib` to
+`dynamic_library_path`. The image ships `libcurl.so.4` in `system/`, so
+`ld_library_path: [system]` is required. See [CNPG.md](../CNPG.md) for
+the supported tags, Kubernetes requirements, and the upgrade and rollback
+procedure.
 
 CloudNativePG runs the container as a non-root user. The module needs no write
 access, no additional binary, and no privileged operation. It is a shared

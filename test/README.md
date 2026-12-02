@@ -6,6 +6,7 @@ This directory has three test suites:
 | --- | --- | --- |
 | `unit` | Configuration, JWKS, and claim validation without a server | `make -C unit check` |
 | `integration` | Multi-issuer authentication against PostgreSQL 18 with pre-issued tokens | `integration/run.sh` |
+| `integration/artifact.sh` | OIDC, caching and rotation checks for a packaged archive | `integration/artifact.sh` |
 | `spec` | Device flow through Keycloak, documented below | `bundle exec rspec` |
 
 The `unit` and `integration` suites cover the workload identity path. The
@@ -17,12 +18,19 @@ server and client binaries, `python3`, `openssl`, and `curl`.
 
 End-to-end test for pg_oidc_validator using Keycloak.
 
+The browserless suite in [integration](integration/README.md) is the primary
+test path. This suite keeps the original upstream device-flow coverage.
+
 ## Prerequisites
 
 - PostgreSQL 18 with pg_oidc_validator installed
+- `libpq-oauth` for the `psql` OAuth client
 - Podman or Docker (Podman is preferred and automatically detected; Docker is used as fallback)
 - Ruby with bundler
 - Chrome/Chromium with chromedriver
+
+Set `KEYCLOAK_IMAGE` to pin the Keycloak image. The default is
+`quay.io/keycloak/keycloak:latest`.
 
 ## Setup
 
