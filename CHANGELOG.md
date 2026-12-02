@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0-adg.1] - 2026-12-02
+
 ### Added
 
 - Multi-issuer validation for Kubernetes projected ServiceAccount tokens:
