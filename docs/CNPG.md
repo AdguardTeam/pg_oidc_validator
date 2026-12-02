@@ -58,11 +58,11 @@ container runtime decide whether the image volume can be mounted.
 
 | Architecture | Compressed image | Unpacked filesystem |
 | --- | --- | --- |
-| `arm64` | about 0.9 MiB | about 2 MiB |
-| `amd64` | about 0.9 MiB | about 2 MiB |
+| `arm64` | about 1.1 MiB | about 2.7 MiB |
+| `amd64` | about 1.1 MiB | about 2.7 MiB |
 
 Most of the unpacked filesystem is third-party license text. The validator
-binary is about 330 KiB.
+binary is about 450 KiB.
 
 ## Image contents
 
@@ -94,13 +94,13 @@ not affect the validator.
 The validator links `libcurl` for OIDC discovery and JWKS retrieval, and it
 uses the OpenSSL 3 library that PostgreSQL already loads for TLS.
 
-The CloudNativePG PostgreSQL image does not contain `libcurl4`. The extension
+The CloudNativePG PostgreSQL image does not contain `libcurl4t64`. The extension
 image therefore ships `libcurl.so.4` and the transitive libraries that the
 target image does not provide:
 
 | Library | Debian package |
 | --- | --- |
-| `libcurl.so.4` | `libcurl4` |
+| `libcurl.so.4` | `libcurl4t64` |
 | `libnghttp2.so.14` | `libnghttp2-14` |
 | `libpsl.so.5` | `libpsl5` |
 | `libssh2.so.1` | `libssh2-1` |

@@ -181,7 +181,7 @@ only.
 
 ## Limitations
 
-- The archive targets glibc 2.32 or newer and OpenSSL 3. It does not run on
+- The archive targets glibc 2.38 or newer and OpenSSL 3. It does not run on
   musl-based distributions or on OpenSSL 1.1 systems.
 - The archive requires a libcurl built with OpenSSL. A libcurl built with a
   different TLS backend does not provide `CURL_OPENSSL_4`.
