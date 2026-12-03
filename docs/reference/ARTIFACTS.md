@@ -106,6 +106,7 @@ Examples:
 - `v1.1.0-adg.1` is the first AdGuard build on upstream 1.1.0.
 - `v1.1.0-adg.2` adds downstream changes or rebuilds against a newer
   PostgreSQL 18 minor release.
+- `v1.1.0-adg.3` adds `identity_claims` for multi-issuer identities.
 - `v1.2.0-adg.1` starts from upstream 1.2.0.
 
 This format sorts after the upstream tag and cannot collide with an upstream

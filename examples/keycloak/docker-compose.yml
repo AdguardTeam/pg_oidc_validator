@@ -46,7 +46,7 @@ services:
         apt-get install -y -qq ca-certificates curl libcurl4 wget
         update-ca-certificates
 
-        VALIDATOR_VERSION=1.1.0-adg.1
+        VALIDATOR_VERSION=1.1.0-adg.3
         ARCH=$(dpkg --print-architecture)
         BASE="https://github.com/AdguardTeam/pg_oidc_validator/releases/download/v$${VALIDATOR_VERSION}"
         ARCHIVE="pg_oidc_validator-v$${VALIDATOR_VERSION}-pg18-linux-$${ARCH}.tar.gz"

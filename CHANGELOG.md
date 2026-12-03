@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0-adg.3] - 2026-12-03
+
 ### Added
 
 - `identity_claims` on a `pg_oidc_validator.issuers` entry. Multi-issuer mode

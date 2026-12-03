@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <map>
 #include <optional>
@@ -13,8 +15,17 @@ namespace {
 const long test_now = static_cast<long>(std::time(nullptr));
 constexpr long test_skew = 30;
 
+// The accepted time-claim range is the narrower of the calendar range and the
+// system clock range. The clock is nanoseconds (year 2262) on Linux but can be
+// microseconds (year 294247) in other standard libraries, so the bound is
+// computed here instead of hardcoding a platform-specific value.
+constexpr long long system_clock_seconds =
+    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::duration::max()).count();
+constexpr double latest_claim_time = std::min(253402300799.0, static_cast<double>(system_clock_seconds) - 3600.0);
+constexpr double earliest_claim_time = std::max(-62135596800.0, -static_cast<double>(system_clock_seconds) + 3600.0);
+
 issuer_config make_issuer(const std::string& name, const std::string& url, bool kubernetes = false,
-                           std::vector<std::string> identity_claims = {}) {
+                          std::vector<std::string> identity_claims = {}) {
   issuer_config config;
   config.name = name;
   config.issuer = url;
@@ -162,7 +173,8 @@ TEST(composes_the_identity_from_vault_claims) {
   options.issuer = "https://vault.test/v1/identity/oidc";
   options.subject = "vault-entity-id";
   options.include_kube_claims = false;
-  options.extra_claims = {{"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", "httpdebugger-service"}};
+  options.extra_claims = {
+      {"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", "httpdebugger-service"}};
 
   const auto result = h.run(testutil::make_token(options));
 
@@ -371,9 +383,11 @@ TEST(rejects_time_claims_beyond_the_clock_range) {
 
   const std::string prefix = R"JSON({"iss":"https://oidc.prod-eu.example.internal","aud":"agrd-postgres",)JSON"
                              R"JSON("sub":"system:serviceaccount:prod:dnsbackend-service","iat":1,)JSON";
+  const auto beyond_latest = std::to_string(static_cast<long long>(latest_claim_time) + 1);
+  const auto beyond_earliest = std::to_string(static_cast<long long>(earliest_claim_time) - 1);
 
-  for (const std::string claim : {R"JSON("exp":253402300799)JSON", R"JSON("exp":-62135596800)JSON",
-                                  R"JSON("nbf":253402300799,"exp":1,"iat":1)JSON"}) {
+  for (const std::string claim : {R"JSON("exp":)JSON" + beyond_latest, R"JSON("exp":)JSON" + beyond_earliest,
+                                  R"JSON("nbf":)JSON" + beyond_latest + R"JSON(,"exp":1,"iat":1)JSON"}) {
     auto options = testutil::token_options{};
     options.raw_payload = prefix + claim + "}";
 

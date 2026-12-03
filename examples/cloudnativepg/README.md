@@ -17,7 +17,7 @@ unmodified CloudNativePG PostgreSQL image. For the full settings, see the
 ## Image
 
 The manifest uses the official CloudNativePG PostgreSQL image and mounts
-`ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.2` as an
+`ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.3` as an
 ImageVolume:
 
 ```yaml
@@ -25,7 +25,7 @@ postgresql:
   extensions:
     - name: oidc-validator
       image:
-        reference: ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.2
+        reference: ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.3
       ld_library_path:
         - system
 ```

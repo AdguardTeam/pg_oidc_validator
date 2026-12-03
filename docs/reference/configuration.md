@@ -63,12 +63,12 @@ Each array element is an object with these fields:
 | `jwks_uri` | string | no | JWKS endpoint. When absent, OIDC discovery is used. |
 | `audiences` | array of strings | yes | At least one audience that the token must carry. |
 | `kubernetes` | boolean | no | Require a Kubernetes ServiceAccount identity. Default: `false`. |
-| `identity_claims` | array of strings | no | Claims that compose the reported identity, in order. Default: empty, which means `sub`. A Kubernetes issuer must use `sub`. |
+| `identity_claims` | array of strings | no | Claims that compose the reported identity, in order. Default when absent: `["sub"]`; an explicit empty array is rejected. A Kubernetes issuer must use `sub`. |
 
 The module rejects the whole configuration, and all OAuth authentication fails,
 when any of these rules is violated:
 
-- The value is not a JSON array, or the array is empty.
+- `identity_claims` is not a JSON array, is an explicitly empty array, has more than 4 entries, repeats a claim, or names a claim that is not `[A-Za-z0-9._-]` starting with a letter or digit.
 - An entry has an unknown field, or a field has the wrong type.
 - `name` is empty, longer than 64 characters, or contains a character other
   than `[A-Za-z0-9._-]`. The first character must be a letter or a digit.

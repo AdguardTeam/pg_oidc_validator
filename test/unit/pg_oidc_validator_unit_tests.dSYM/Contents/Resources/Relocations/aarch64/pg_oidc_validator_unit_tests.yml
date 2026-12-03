@@ -1,5 +1,0 @@
----
-triple:          'arm64-apple-darwin'
-binary-path:     pg_oidc_validator_unit_tests
-relocations:     []
-...

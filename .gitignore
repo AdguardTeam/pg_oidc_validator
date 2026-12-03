@@ -23,3 +23,6 @@ oauth_conn_test
 # Core dumps
 core
 core.*
+
+# macOS debug symbols
+*.dSYM/
