@@ -22,6 +22,12 @@ struct issuer_config {
   // Require a Kubernetes ServiceAccount subject and consistent projected-token
   // claims.
   bool kubernetes = false;
+  // Claims that compose the reported identity, in order. Empty means the `sub`
+  // claim, which is the historical behavior. A Kubernetes issuer must use
+  // `sub`; a non-Kubernetes issuer (Vault) can use the deterministic claims its
+  // OIDC template publishes, for example ["cluster", "kubernetes_namespace",
+  // "service"].
+  std::vector<std::string> identity_claims;
 
   [[nodiscard]] bool needs_discovery() const { return jwks_uri.empty(); }
 };
@@ -30,9 +36,10 @@ struct issuer_config {
 //
 // The value is a JSON array of objects:
 //   [{"name": "...", "issuer": "...", "jwks_uri": "...",
-//     "audiences": ["..."], "kubernetes": true}]
+//     "audiences": ["..."], "kubernetes": true,
+//     "identity_claims": ["cluster", "kubernetes_namespace", "service"]}]
 //
-// `jwks_uri` and `kubernetes` are optional. Errors are reported by exception
+// `jwks_uri`, `kubernetes` and `identity_claims` are optional. Errors are reported by exception
 // and always name the offending entry, never token contents.
 class issuer_registry {
  public:

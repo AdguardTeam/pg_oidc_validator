@@ -63,6 +63,7 @@ Each array element is an object with these fields:
 | `jwks_uri` | string | no | JWKS endpoint. When absent, OIDC discovery is used. |
 | `audiences` | array of strings | yes | At least one audience that the token must carry. |
 | `kubernetes` | boolean | no | Require a Kubernetes ServiceAccount identity. Default: `false`. |
+| `identity_claims` | array of strings | no | Claims that compose the reported identity, in order. Default: empty, which means `sub`. A Kubernetes issuer must use `sub`. |
 
 The module rejects the whole configuration, and all OAuth authentication fails,
 when any of these rules is violated:
@@ -250,6 +251,22 @@ dev:system:serviceaccount:dev:dnsbackend-service
 The subject comes from the verified `sub` claim. The issuer name comes from the
 local configuration, not from the token. Two clusters that use the same
 namespace and ServiceAccount name therefore produce different identities.
+
+An issuer entry can set `identity_claims` to compose the subject from one or
+more claims. This is for providers whose `sub` claim is not stable or readable,
+for example a Vault identity token, whose `sub` is the random Vault entity ID:
+
+```conf
+pg_oidc_validator.issuers = '[{"name":"vault","issuer":"https://vault.example/v1/identity/oidc","jwks_uri":"https://vault.example/v1/identity/oidc/.well-known/keys","audiences":["agrd-postgres"],"identity_claims":["cluster","kubernetes_namespace","service"]}]'
+```
+
+The module joins the claim values with `:` and prefixes the issuer name, so the
+identity above becomes `vault:vibe:dev-tools:httpdebugger-service`. Every
+listed claim must be a non-empty printable ASCII string without `:`. A missing
+claim, a colon inside a value, or a value longer than 512 characters rejects the
+token. The default `["sub"]` and an empty list are equivalent. A Kubernetes
+issuer must leave the field empty or set `["sub"]`; its ServiceAccount checks
+always use the `sub` claim.
 
 `SYSTEM-USERNAME` is a literal string. PostgreSQL treats it as a regular
 expression only when it starts with `/`. The colon has no special meaning in

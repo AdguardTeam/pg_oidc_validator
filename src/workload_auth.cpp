@@ -392,10 +392,33 @@ workload_validation build_identity(const picojson::object& payload, const issuer
 
   validate_kubernetes_claims(payload, service_account, issuer.kubernetes);
 
+  std::string identity_value = *subject;
+
+  if (!issuer.identity_claims.empty()) {
+    std::string composed;
+
+    for (const auto& claim : issuer.identity_claims) {
+      const auto value = string_claim(payload, claim.c_str());
+
+      if (!value.has_value() || value->empty() || value->length() > max_subject_length ||
+          !is_printable_ascii(*value) || value->find(':') != std::string::npos) {
+        throw std::runtime_error("token has no usable \"" + claim + "\" claim");
+      }
+
+      if (!composed.empty()) {
+        composed += ':';
+      }
+
+      composed += *value;
+    }
+
+    identity_value = std::move(composed);
+  }
+
   workload_validation result;
   result.issuer_name = issuer.name;
-  result.subject = *subject;
-  result.identity = issuer.name + ":" + *subject;
+  result.subject = identity_value;
+  result.identity = issuer.name + ":" + identity_value;
   result.payload = payload;
 
   if (result.identity.length() > max_identity_length) {

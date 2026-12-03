@@ -33,6 +33,42 @@ TEST(parses_minimal_configuration) {
   CHECK(!registry.all()[0].needs_discovery());
 }
 
+TEST(parses_identity_claims) {
+  const auto registry = parse(R"JSON([
+    {"name":"vault","issuer":"https://vault.test/v1/identity/oidc","audiences":["agrd-postgres"],
+     "identity_claims":["cluster","kubernetes_namespace","service"]}
+  ])JSON");
+
+  CHECK_EQ(registry.all()[0].identity_claims.size(), static_cast<size_t>(3));
+  CHECK_EQ(registry.all()[0].identity_claims.front(), std::string("cluster"));
+  CHECK_EQ(registry.all()[0].identity_claims.back(), std::string("service"));
+}
+
+TEST(rejects_invalid_identity_claims) {
+  CHECK_THROWS_WITH(parse(R"JSON([{"name":"vault","issuer":"https://v.example","audiences":["a"],
+    "identity_claims":[]}])JSON"),
+                    "must not be empty");
+  CHECK_THROWS_WITH(parse(R"JSON([{"name":"vault","issuer":"https://v.example","audiences":["a"],
+    "identity_claims":"cluster"}])JSON"),
+                    "must be an array of strings");
+  CHECK_THROWS_WITH(parse(R"JSON([{"name":"vault","issuer":"https://v.example","audiences":["a"],
+    "identity_claims":["cluster","cluster"]}])JSON"),
+                    "listed more than once");
+  CHECK_THROWS_WITH(parse(R"JSON([{"name":"vault","issuer":"https://v.example","audiences":["a"],
+    "identity_claims":["bad claim"]}])JSON"),
+                    "identity claim must be");
+  CHECK_THROWS_WITH(parse(R"JSON([{"name":"vault","issuer":"https://v.example","audiences":["a"],
+    "kubernetes":true,"identity_claims":["cluster"]}])JSON"),
+                    "must use the \"sub\" identity claim");
+}
+
+TEST(accepts_kubernetes_with_the_sub_identity_claim) {
+  const auto registry = parse(R"JSON([{"name":"dev","issuer":"https://d.example","audiences":["a"],
+    "kubernetes":true,"identity_claims":["sub"]}])JSON");
+
+  CHECK_EQ(registry.all()[0].identity_claims.front(), std::string("sub"));
+}
+
 TEST(rejects_invalid_json_and_shapes) {
   CHECK_THROWS_WITH(parse("not json"), "not valid JSON");
   CHECK_THROWS_WITH(parse("{}"), "must be a JSON array");

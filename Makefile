@@ -11,7 +11,7 @@ OBJS = \
 	src/url_scheme.o \
 	src/workload_auth.o
 
-PG_OIDC_VALIDATOR_VERSION ?= 1.1.0
+PG_OIDC_VALIDATOR_VERSION ?= 1.2.0
 
 PG_CPPFLAGS = -Ijwt-cpp/include -std=c++23 -DPICOJSON_USE_INT64 \
 	-DPG_OIDC_VALIDATOR_VERSION=\"$(PG_OIDC_VALIDATOR_VERSION)\"

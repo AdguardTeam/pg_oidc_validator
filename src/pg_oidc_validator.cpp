@@ -17,7 +17,7 @@
 
 constexpr const char* module_name = "pg_oidc_validator";
 #ifndef PG_OIDC_VALIDATOR_VERSION
-#define PG_OIDC_VALIDATOR_VERSION "1.1.0"
+#define PG_OIDC_VALIDATOR_VERSION "1.2.0"
 #endif
 
 constexpr const char* module_version = PG_OIDC_VALIDATOR_VERSION;

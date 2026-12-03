@@ -3,6 +3,7 @@
 #include <jwt-cpp/jwt.h>
 
 #include <ctime>
+#include <map>
 #include <string>
 
 #include "fixtures.hpp"
@@ -79,6 +80,7 @@ struct token_options {
   std::string kube_namespace = "prod";
   std::string kube_service_account = "dnsbackend-service";
   bool string_audience = true;
+  std::map<std::string, std::string> extra_claims;
   std::string raw_header;   // overrides the generated header entirely
   std::string raw_payload;  // overrides the generated payload entirely
 };
@@ -105,6 +107,10 @@ inline picojson::object default_payload(const token_options& options) {
 
   if (options.include_exp) {
     payload["exp"] = picojson::value(options.expires_at);
+  }
+
+  for (const auto& [name, value] : options.extra_claims) {
+    payload[name] = picojson::value(value);
   }
 
   if (options.include_kube_claims) {

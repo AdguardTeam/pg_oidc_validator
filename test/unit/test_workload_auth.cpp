@@ -13,13 +13,15 @@ namespace {
 const long test_now = static_cast<long>(std::time(nullptr));
 constexpr long test_skew = 30;
 
-issuer_config make_issuer(const std::string& name, const std::string& url, bool kubernetes = false) {
+issuer_config make_issuer(const std::string& name, const std::string& url, bool kubernetes = false,
+                           std::vector<std::string> identity_claims = {}) {
   issuer_config config;
   config.name = name;
   config.issuer = url;
   config.jwks_uri = url + "/jwks";
   config.audiences = {"agrd-postgres"};
   config.kubernetes = kubernetes;
+  config.identity_claims = std::move(identity_claims);
   return config;
 }
 
@@ -148,6 +150,54 @@ TEST(same_service_account_in_different_clusters_gets_distinct_identity) {
   CHECK_EQ(eu.subject, us.subject);
   CHECK_EQ(eu.identity, std::string("prod-eu:system:serviceaccount:prod:dnsbackend-service"));
   CHECK_EQ(us.identity, std::string("prod-us:system:serviceaccount:prod:dnsbackend-service"));
+}
+
+TEST(composes_the_identity_from_vault_claims) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {{"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", "httpdebugger-service"}};
+
+  const auto result = h.run(testutil::make_token(options));
+
+  CHECK_EQ(result.identity, std::string("vault:vibe:dev-tools:httpdebugger-service"));
+  CHECK_EQ(result.subject, std::string("vibe:dev-tools:httpdebugger-service"));
+}
+
+TEST(requires_every_configured_identity_claim) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {{"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}};
+
+  CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "no usable \"service\" claim");
+}
+
+TEST(rejects_a_delimiter_inside_a_configured_identity_claim) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {{"cluster", "other:vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", "svc"}};
+
+  CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "no usable \"cluster\" claim");
 }
 
 TEST(rejects_untrusted_issuer) {
