@@ -134,7 +134,9 @@ The module applies these rules in this order:
     `system:serviceaccount:<namespace>:<name>`, and the `kubernetes.io` object
     names the same namespace and ServiceAccount. When the `kubernetes.io` object
     is present, it must always agree with the subject.
-11. The identity is not longer than 1024 characters.
+11. The identity is not longer than the issuer name limit (64 characters), a
+    separator, and the configured identity claims (at most four 512-character
+    values joined by separators): 2116 characters.
 
 The signature is checked before the audience, subject, and Kubernetes checks, so
 those decisions use verified data. The time checks are the one exception that

@@ -262,10 +262,12 @@ pg_oidc_validator.issuers = '[{"name":"vault","issuer":"https://vault.example/v1
 
 The module joins the claim values with `:` and prefixes the issuer name, so the
 identity above becomes `vault:vibe:dev-tools:httpdebugger-service`. Every
-listed claim must be a non-empty printable ASCII string without `:`. A missing
-claim, a colon inside a value, or a value longer than 512 characters rejects the
-token. The default when the field is absent is `["sub"]`; an explicit empty list is
-rejected. A Kubernetes issuer must leave the field absent or set `["sub"]`;
+listed claim must be a non-empty printable ASCII string without `:`; spaces are
+allowed. A missing claim, a colon inside a value, or a value longer than 512
+characters rejects the token, and so does a composed identity longer than 2116
+characters. The default when the field is absent is `["sub"]`; an explicit
+`["sub"]` behaves identically to omitting the field, and an explicit empty list
+is rejected. A Kubernetes issuer must leave the field absent or set `["sub"]`;
 its ServiceAccount checks always use the `sub` claim.
 
 `SYSTEM-USERNAME` is a literal string. PostgreSQL treats it as a regular

@@ -18,8 +18,14 @@
 namespace {
 
 constexpr std::size_t max_token_length = std::size_t{16} * 1024;
-constexpr std::size_t max_identity_length = 1024;
 constexpr std::size_t max_subject_length = 512;
+constexpr std::size_t max_issuer_name_length = 64;
+constexpr std::size_t max_identity_claim_count = 4;
+// The composed identity is the issuer name, a separator, and at most four
+// 512-character claim values joined by separators. Without this headroom an
+// identity whose individual claims were accepted could still be rejected.
+constexpr std::size_t max_identity_length =
+    max_issuer_name_length + 1 + max_identity_claim_count * max_subject_length + (max_identity_claim_count - 1);
 constexpr std::size_t max_service_account_part_length = 253;
 constexpr unsigned char first_printable_ascii = log_utils::first_printable_ascii;
 constexpr unsigned char last_printable_ascii = log_utils::last_printable_ascii;
@@ -45,6 +51,14 @@ struct service_account_subject {
 bool is_printable_ascii(std::string_view value) {
   return std::ranges::all_of(value,
                              [](unsigned char c) { return c > first_printable_ascii && c <= last_printable_ascii; });
+}
+
+// Configured claim values are documented as printable ASCII, which includes
+// the space. The historical subject check above stays stricter because a
+// Kubernetes ServiceAccount subject never contains one.
+bool is_printable_claim_value(std::string_view value) {
+  return std::ranges::all_of(value,
+                             [](unsigned char c) { return c >= first_printable_ascii && c <= last_printable_ascii; });
 }
 
 // Token-controlled strings end up in server log lines.
@@ -394,14 +408,19 @@ workload_validation build_identity(const picojson::object& payload, const issuer
 
   std::string identity_value = *subject;
 
-  if (!issuer.identity_claims.empty()) {
+  // ``["sub"]`` is the documented spelling of the historical subject identity.
+  // Keep it on that path: a Kubernetes subject contains ':' and would fail the
+  // composed-claim validation, although the subject itself was already checked.
+  const bool subject_identity = issuer.identity_claims.size() == 1 && issuer.identity_claims.front() == "sub";
+
+  if (!issuer.identity_claims.empty() && !subject_identity) {
     std::string composed;
 
     for (const auto& claim : issuer.identity_claims) {
       const auto value = string_claim(payload, claim.c_str());
 
-      if (!value.has_value() || value->empty() || value->length() > max_subject_length || !is_printable_ascii(*value) ||
-          value->find(':') != std::string::npos) {
+      if (!value.has_value() || value->empty() || value->length() > max_subject_length ||
+          !is_printable_claim_value(*value) || value->find(':') != std::string::npos) {
         throw std::runtime_error("token has no usable \"" + claim + "\" claim");
       }
 

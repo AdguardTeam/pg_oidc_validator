@@ -10,7 +10,9 @@
   can now compose the authenticated identity from several verified string
   claims, joined with `:` and prefixed by the issuer name. This supports
   providers whose `sub` claim is not readable, such as Vault identity tokens,
-  without an API lookup per workload. A Kubernetes issuer must use `sub`.
+  without an API lookup per workload. Claim values may contain spaces, and an
+  explicit `["sub"]` behaves identically to omitting the field. A Kubernetes
+  issuer must use `sub`.
 
 ## [1.1.0-adg.2] - 2026-12-02
 

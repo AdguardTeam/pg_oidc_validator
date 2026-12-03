@@ -182,6 +182,75 @@ TEST(composes_the_identity_from_vault_claims) {
   CHECK_EQ(result.subject, std::string("vibe:dev-tools:httpdebugger-service"));
 }
 
+TEST(accepts_an_explicit_sub_identity_claim_for_a_kubernetes_issuer) {
+  harness h;
+  h.add(make_issuer("dev", "https://oidc.dev.example.internal", true, {"sub"})).trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://oidc.dev.example.internal";
+
+  const auto result = h.run(testutil::make_token(options));
+
+  CHECK_EQ(result.identity, std::string("dev:system:serviceaccount:prod:dnsbackend-service"));
+  CHECK_EQ(result.subject, std::string("system:serviceaccount:prod:dnsbackend-service"));
+}
+
+TEST(accepts_a_space_inside_a_configured_identity_claim) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {{"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", "billing worker"}};
+
+  const auto result = h.run(testutil::make_token(options));
+
+  CHECK_EQ(result.identity, std::string("vault:vibe:dev-tools:billing worker"));
+}
+
+TEST(accepts_four_claims_of_the_maximum_length) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service", "region"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {
+      {"cluster", std::string(512, 'a')},
+      {"kubernetes_namespace", std::string(512, 'b')},
+      {"service", std::string(512, 'c')},
+      {"region", std::string(512, 'd')},
+  };
+
+  const auto result = h.run(testutil::make_token(options));
+
+  CHECK_EQ(result.subject.length(), std::size_t{4} * 512 + 3);
+  CHECK_EQ(result.identity.length(), result.subject.length() + 6);
+}
+
+TEST(rejects_a_configured_identity_claim_longer_than_512_characters) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {
+      {"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", std::string(513, 's')}};
+
+  CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "no usable \"service\" claim");
+}
+
 TEST(requires_every_configured_identity_claim) {
   harness h;
   h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
