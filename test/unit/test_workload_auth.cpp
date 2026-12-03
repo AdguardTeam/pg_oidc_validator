@@ -386,8 +386,8 @@ TEST(rejects_time_claims_beyond_the_clock_range) {
   const auto beyond_latest = std::to_string(static_cast<long long>(latest_claim_time) + 1);
   const auto beyond_earliest = std::to_string(static_cast<long long>(earliest_claim_time) - 1);
 
-  for (const std::string claim : {R"JSON("exp":)JSON" + beyond_latest, R"JSON("exp":)JSON" + beyond_earliest,
-                                  R"JSON("nbf":)JSON" + beyond_latest + R"JSON(,"exp":1,"iat":1)JSON"}) {
+  for (const auto& claim : {R"JSON("exp":)JSON" + beyond_latest, R"JSON("exp":)JSON" + beyond_earliest,
+                            R"JSON("nbf":)JSON" + beyond_latest + R"JSON(,"exp":1,"iat":1)JSON"}) {
     auto options = testutil::token_options{};
     options.raw_payload = prefix + claim + "}";
 
