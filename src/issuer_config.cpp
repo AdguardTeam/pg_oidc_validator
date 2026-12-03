@@ -58,8 +58,8 @@ std::string require_string(const picojson::object& object, const char* field, co
 }
 
 void reject_unknown_fields(const picojson::object& object, const std::string& where) {
-  static const std::vector<std::string> allowed = {"name", "issuer", "jwks_uri", "audiences", "kubernetes", "profile",
-                                                   "identity_claims"};
+  static const std::vector<std::string> allowed = {"name",       "issuer",  "jwks_uri",       "audiences",
+                                                   "kubernetes", "profile", "identity_claims"};
 
   for (const auto& [key, _] : object) {
     if (std::ranges::find(allowed, key) == allowed.end()) {

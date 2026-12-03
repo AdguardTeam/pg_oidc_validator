@@ -400,8 +400,8 @@ workload_validation build_identity(const picojson::object& payload, const issuer
     for (const auto& claim : issuer.identity_claims) {
       const auto value = string_claim(payload, claim.c_str());
 
-      if (!value.has_value() || value->empty() || value->length() > max_subject_length ||
-          !is_printable_ascii(*value) || value->find(':') != std::string::npos) {
+      if (!value.has_value() || value->empty() || value->length() > max_subject_length || !is_printable_ascii(*value) ||
+          value->find(':') != std::string::npos) {
         throw std::runtime_error("token has no usable \"" + claim + "\" claim");
       }
 
