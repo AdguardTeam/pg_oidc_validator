@@ -63,11 +63,12 @@ Each array element is an object with these fields:
 | `jwks_uri` | string | no | JWKS endpoint. When absent, OIDC discovery is used. |
 | `audiences` | array of strings | yes | At least one audience that the token must carry. |
 | `kubernetes` | boolean | no | Require a Kubernetes ServiceAccount identity. Default: `false`. |
+| `identity_claims` | array of strings | no | Claims that compose the reported identity, in order. Default when absent: `["sub"]`; an explicit empty array is rejected. A Kubernetes issuer must use `sub`. |
 
 The module rejects the whole configuration, and all OAuth authentication fails,
 when any of these rules is violated:
 
-- The value is not a JSON array, or the array is empty.
+- `identity_claims` is not a JSON array, is an explicitly empty array, has more than 4 entries, repeats a claim, or names a claim that is not `[A-Za-z0-9._-]` starting with a letter or digit.
 - An entry has an unknown field, or a field has the wrong type.
 - `name` is empty, longer than 64 characters, or contains a character other
   than `[A-Za-z0-9._-]`. The first character must be a letter or a digit.
@@ -250,6 +251,24 @@ dev:system:serviceaccount:dev:dnsbackend-service
 The subject comes from the verified `sub` claim. The issuer name comes from the
 local configuration, not from the token. Two clusters that use the same
 namespace and ServiceAccount name therefore produce different identities.
+
+An issuer entry can set `identity_claims` to compose the subject from one or
+more claims. This is for providers whose `sub` claim is not stable or readable,
+for example a Vault identity token, whose `sub` is the random Vault entity ID:
+
+```conf
+pg_oidc_validator.issuers = '[{"name":"vault","issuer":"https://vault.example/v1/identity/oidc","jwks_uri":"https://vault.example/v1/identity/oidc/.well-known/keys","audiences":["agrd-postgres"],"identity_claims":["cluster","kubernetes_namespace","service"]}]'
+```
+
+The module joins the claim values with `:` and prefixes the issuer name, so the
+identity above becomes `vault:vibe:dev-tools:httpdebugger-service`. Every
+listed claim must be a non-empty printable ASCII string without `:`; spaces are
+allowed. A missing claim, a colon inside a value, or a value longer than 512
+characters rejects the token, and so does a composed identity longer than 2116
+characters. The default when the field is absent is `["sub"]`; an explicit
+`["sub"]` behaves identically to omitting the field, and an explicit empty list
+is rejected. A Kubernetes issuer must leave the field absent or set `["sub"]`;
+its ServiceAccount checks always use the `sub` claim.
 
 `SYSTEM-USERNAME` is a literal string. PostgreSQL treats it as a regular
 expression only when it starts with `/`. The colon has no special meaning in

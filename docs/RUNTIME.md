@@ -131,7 +131,7 @@ validator magic, and every dynamic symbol must resolve.
 
 ## Measured values
 
-For `pg_oidc_validator` 1.1.0-adg.2, built on Debian 13 with GCC 14 and
+For `pg_oidc_validator` 1.1.0-adg.3, built on Debian 13 with GCC 14 and
 PostgreSQL 18.7 headers:
 
 - Uncompressed `lib/pg_oidc_validator.so`: 462,072 bytes on `arm64`.

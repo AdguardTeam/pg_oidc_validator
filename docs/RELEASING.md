@@ -39,8 +39,8 @@ workflow rejects other forms.
 Create an annotated tag on the merged commit and push it:
 
 ```sh
-git tag -a v1.1.0-adg.2 -m "pg_oidc_validator 1.1.0-adg.2"
-git push origin v1.1.0-adg.2
+git tag -a v1.1.0-adg.3 -m "pg_oidc_validator 1.1.0-adg.3"
+git push origin v1.1.0-adg.3
 ```
 
 The tag push starts `.github/workflows/release.yml`. The workflow checks out
@@ -79,7 +79,7 @@ environment has no required reviewers, add them before pushing the tag.
 ## 4. Verify the release
 
 ```sh
-version=1.1.0-adg.2
+version=1.1.0-adg.3
 gh release download "v${version}" --repo AdguardTeam/pg_oidc_validator
 sha256sum -c SHA256SUMS
 gh attestation verify \
@@ -90,7 +90,7 @@ gh attestation verify \
 Then check the extension image and its digests:
 
 ```sh
-version=1.1.0-adg.2
+version=1.1.0-adg.3
 gh release download "v${version}" --repo AdguardTeam/pg_oidc_validator \
   --pattern IMAGE-DIGESTS
 cat IMAGE-DIGESTS
@@ -108,7 +108,7 @@ To build and validate a tag without publishing:
 
 ```sh
 gh workflow run release.yml --repo AdguardTeam/pg_oidc_validator \
-  --ref v1.1.0-adg.2 -f tag=v1.1.0-adg.2 -f dry_run=true
+  --ref v1.1.0-adg.3 -f tag=v1.1.0-adg.3 -f dry_run=true
 ```
 
 `--ref` must name the tag. The preflight job rejects a manual run whose ref
@@ -126,7 +126,7 @@ binary. Publish a new downstream revision:
 1. Confirm the new minor exists in the PGDG repository.
 2. Re-run CI. The builder image installs the current
    `postgresql-server-dev-18`.
-3. Create the tag `v<same-base>-adg.<next>`, for example `v1.1.0-adg.2`.
+3. Create the tag `v<same-base>-adg.<next>`, for example `v1.1.0-adg.3`.
 4. Approve the publish job after all validation jobs pass.
 5. Update the tested image digest in
    [reference/ARTIFACTS.md](reference/ARTIFACTS.md) if the target

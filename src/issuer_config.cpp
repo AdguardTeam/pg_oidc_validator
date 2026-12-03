@@ -58,7 +58,8 @@ std::string require_string(const picojson::object& object, const char* field, co
 }
 
 void reject_unknown_fields(const picojson::object& object, const std::string& where) {
-  static const std::vector<std::string> allowed = {"name", "issuer", "jwks_uri", "audiences", "kubernetes", "profile"};
+  static const std::vector<std::string> allowed = {"name",       "issuer",  "jwks_uri",       "audiences",
+                                                   "kubernetes", "profile", "identity_claims"};
 
   for (const auto& [key, _] : object) {
     if (std::ranges::find(allowed, key) == allowed.end()) {
@@ -191,6 +192,47 @@ void validate_audiences(const picojson::object& object, const std::string& where
   }
 }
 
+void validate_identity_claims(const picojson::object& object, const std::string& where, issuer_config& out) {
+  const auto claims_it = object.find("identity_claims");
+
+  if (claims_it == object.end()) {
+    return;
+  }
+
+  if (!claims_it->second.is<picojson::array>()) {
+    throw std::runtime_error(where + ": field \"identity_claims\" must be an array of strings");
+  }
+
+  const auto& claims = claims_it->second.get<picojson::array>();
+
+  if (claims.empty()) {
+    throw std::runtime_error(where + ": field \"identity_claims\" must not be empty");
+  }
+
+  if (claims.size() > 4) {
+    throw std::runtime_error(where + ": field \"identity_claims\" has more than 4 entries");
+  }
+
+  for (const auto& claim : claims) {
+    if (!claim.is<std::string>()) {
+      throw std::runtime_error(where + ": field \"identity_claims\" must be an array of strings");
+    }
+
+    const auto name = claim.get<std::string>();
+
+    if (!is_valid_name(name)) {
+      throw std::runtime_error(where + ": identity claim must be 1-" + std::to_string(max_name_length) +
+                               " characters of [A-Za-z0-9._-] and must start with a letter or digit");
+    }
+
+    if (std::ranges::find(out.identity_claims, name) != out.identity_claims.end()) {
+      throw std::runtime_error(where + ": identity claim \"" + name + "\" is listed more than once");
+    }
+
+    out.identity_claims.push_back(name);
+  }
+}
+
 void validate_kubernetes_flag(const picojson::object& object, const std::string& where, issuer_config& out) {
   const auto kubernetes_it = object.find("kubernetes");
 
@@ -220,6 +262,12 @@ void validate(const picojson::value& value, size_t index, bool allow_insecure_ht
   validate_issuer_and_jwks(object, where, allow_insecure_http, out);
   validate_audiences(object, where, out);
   validate_kubernetes_flag(object, where, out);
+  validate_identity_claims(object, where, out);
+
+  if (out.kubernetes && !out.identity_claims.empty() &&
+      (out.identity_claims.size() != 1 || out.identity_claims.front() != "sub")) {
+    throw std::runtime_error(where + ": a Kubernetes issuer must use the \"sub\" identity claim");
+  }
 }
 
 }  // namespace

@@ -15,10 +15,10 @@ GitHub Release archives stay available for other installations.
 | `ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v<version>` | Immutable release image |
 | `ghcr.io/adguardteam/pg_oidc_validator:18-trixie` | Rolling tag for the newest PostgreSQL 18 trixie release |
 
-Example for version `1.1.0-adg.1`:
+Example for version `1.1.0-adg.3`:
 
 ```text
-ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.2
+ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.3
 ```
 
 The tag names the PostgreSQL major version (`18`) and the Linux distribution
@@ -133,7 +133,7 @@ spec:
     extensions:
       - name: oidc-validator
         image:
-          reference: ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.2
+          reference: ghcr.io/adguardteam/pg_oidc_validator:18-trixie-v1.1.0-adg.3
           pullPolicy: IfNotPresent
         ld_library_path:
           - system
@@ -253,9 +253,9 @@ ImageVolume mechanism.
 
 ```sh
 test/k8s/run.sh \
-  --artifact dist/pg_oidc_validator-v1.1.0-adg.1-pg18-linux-amd64.tar.gz \
+  --artifact dist/pg_oidc_validator-v1.1.0-adg.3-pg18-linux-amd64.tar.gz \
   --oauth-client dist/oauth_conn_test \
-  --version 1.1.0-adg.1 \
+  --version 1.1.0-adg.3 \
   --extension-image pg-oidc-extension:e2e
 ```
 

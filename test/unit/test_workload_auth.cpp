@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <map>
 #include <optional>
@@ -13,13 +15,24 @@ namespace {
 const long test_now = static_cast<long>(std::time(nullptr));
 constexpr long test_skew = 30;
 
-issuer_config make_issuer(const std::string& name, const std::string& url, bool kubernetes = false) {
+// The accepted time-claim range is the narrower of the calendar range and the
+// system clock range. The clock is nanoseconds (year 2262) on Linux but can be
+// microseconds (year 294247) in other standard libraries, so the bound is
+// computed here instead of hardcoding a platform-specific value.
+constexpr long long system_clock_seconds =
+    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::duration::max()).count();
+constexpr double latest_claim_time = std::min(253402300799.0, static_cast<double>(system_clock_seconds) - 3600.0);
+constexpr double earliest_claim_time = std::max(-62135596800.0, -static_cast<double>(system_clock_seconds) + 3600.0);
+
+issuer_config make_issuer(const std::string& name, const std::string& url, bool kubernetes = false,
+                          std::vector<std::string> identity_claims = {}) {
   issuer_config config;
   config.name = name;
   config.issuer = url;
   config.jwks_uri = url + "/jwks";
   config.audiences = {"agrd-postgres"};
   config.kubernetes = kubernetes;
+  config.identity_claims = std::move(identity_claims);
   return config;
 }
 
@@ -148,6 +161,124 @@ TEST(same_service_account_in_different_clusters_gets_distinct_identity) {
   CHECK_EQ(eu.subject, us.subject);
   CHECK_EQ(eu.identity, std::string("prod-eu:system:serviceaccount:prod:dnsbackend-service"));
   CHECK_EQ(us.identity, std::string("prod-us:system:serviceaccount:prod:dnsbackend-service"));
+}
+
+TEST(composes_the_identity_from_vault_claims) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {
+      {"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", "httpdebugger-service"}};
+
+  const auto result = h.run(testutil::make_token(options));
+
+  CHECK_EQ(result.identity, std::string("vault:vibe:dev-tools:httpdebugger-service"));
+  CHECK_EQ(result.subject, std::string("vibe:dev-tools:httpdebugger-service"));
+}
+
+TEST(accepts_an_explicit_sub_identity_claim_for_a_kubernetes_issuer) {
+  harness h;
+  h.add(make_issuer("dev", "https://oidc.dev.example.internal", true, {"sub"})).trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://oidc.dev.example.internal";
+
+  const auto result = h.run(testutil::make_token(options));
+
+  CHECK_EQ(result.identity, std::string("dev:system:serviceaccount:prod:dnsbackend-service"));
+  CHECK_EQ(result.subject, std::string("system:serviceaccount:prod:dnsbackend-service"));
+}
+
+TEST(accepts_a_space_inside_a_configured_identity_claim) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {{"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", "billing worker"}};
+
+  const auto result = h.run(testutil::make_token(options));
+
+  CHECK_EQ(result.identity, std::string("vault:vibe:dev-tools:billing worker"));
+}
+
+TEST(accepts_four_claims_of_the_maximum_length) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service", "region"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {
+      {"cluster", std::string(512, 'a')},
+      {"kubernetes_namespace", std::string(512, 'b')},
+      {"service", std::string(512, 'c')},
+      {"region", std::string(512, 'd')},
+  };
+
+  const auto result = h.run(testutil::make_token(options));
+
+  CHECK_EQ(result.subject.length(), std::size_t{4} * 512 + 3);
+  CHECK_EQ(result.identity.length(), result.subject.length() + 6);
+}
+
+TEST(rejects_a_configured_identity_claim_longer_than_512_characters) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {
+      {"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", std::string(513, 's')}};
+
+  CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "no usable \"service\" claim");
+}
+
+TEST(requires_every_configured_identity_claim) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {{"cluster", "vibe"}, {"kubernetes_namespace", "dev-tools"}};
+
+  CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "no usable \"service\" claim");
+}
+
+TEST(rejects_a_delimiter_inside_a_configured_identity_claim) {
+  harness h;
+  h.add(make_issuer("vault", "https://vault.test/v1/identity/oidc", false,
+                    {"cluster", "kubernetes_namespace", "service"}))
+      .trust_all();
+
+  auto options = testutil::token_options{};
+  options.issuer = "https://vault.test/v1/identity/oidc";
+  options.subject = "vault-entity-id";
+  options.include_kube_claims = false;
+  options.extra_claims = {{"cluster", "other:vibe"}, {"kubernetes_namespace", "dev-tools"}, {"service", "svc"}};
+
+  CHECK_THROWS_WITH(h.run(testutil::make_token(options)), "no usable \"cluster\" claim");
 }
 
 TEST(rejects_untrusted_issuer) {
@@ -321,9 +452,11 @@ TEST(rejects_time_claims_beyond_the_clock_range) {
 
   const std::string prefix = R"JSON({"iss":"https://oidc.prod-eu.example.internal","aud":"agrd-postgres",)JSON"
                              R"JSON("sub":"system:serviceaccount:prod:dnsbackend-service","iat":1,)JSON";
+  const auto beyond_latest = std::to_string(static_cast<long long>(latest_claim_time) + 1);
+  const auto beyond_earliest = std::to_string(static_cast<long long>(earliest_claim_time) - 1);
 
-  for (const std::string claim : {R"JSON("exp":253402300799)JSON", R"JSON("exp":-62135596800)JSON",
-                                  R"JSON("nbf":253402300799,"exp":1,"iat":1)JSON"}) {
+  for (const auto& claim : {R"JSON("exp":)JSON" + beyond_latest, R"JSON("exp":)JSON" + beyond_earliest,
+                            R"JSON("nbf":)JSON" + beyond_latest + R"JSON(,"exp":1,"iat":1)JSON"}) {
     auto options = testutil::token_options{};
     options.raw_payload = prefix + claim + "}";
 
