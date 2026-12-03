@@ -264,9 +264,9 @@ The module joins the claim values with `:` and prefixes the issuer name, so the
 identity above becomes `vault:vibe:dev-tools:httpdebugger-service`. Every
 listed claim must be a non-empty printable ASCII string without `:`. A missing
 claim, a colon inside a value, or a value longer than 512 characters rejects the
-token. The default `["sub"]` and an empty list are equivalent. A Kubernetes
-issuer must leave the field empty or set `["sub"]`; its ServiceAccount checks
-always use the `sub` claim.
+token. The default when the field is absent is `["sub"]`; an explicit empty list is
+rejected. A Kubernetes issuer must leave the field absent or set `["sub"]`;
+its ServiceAccount checks always use the `sub` claim.
 
 `SYSTEM-USERNAME` is a literal string. PostgreSQL treats it as a regular
 expression only when it starts with `/`. The colon has no special meaning in
